@@ -7,11 +7,49 @@ from ucal.logic import google_client
 
 
 @patch("ucal.logic.google_client.build")
+class TestGetService:
+    """Tests for get_service() caching behaviour."""
+
+    def test_caches_service_by_token(self, mock_build: MagicMock) -> None:
+        """Returns the same service object for repeated calls with same creds."""
+        google_client._service_cache.clear()
+
+        creds = MagicMock()
+        creds.token = "tok-1"
+        mock_build.return_value = MagicMock()
+
+        svc1 = google_client.get_service(creds)
+        svc2 = google_client.get_service(creds)
+
+        assert svc1 is svc2
+        mock_build.assert_called_once()
+
+    def test_rebuilds_after_reauth(self, mock_build: MagicMock) -> None:
+        """Rebuilds service when credentials change (new token)."""
+        google_client._service_cache.clear()
+
+        creds_old = MagicMock()
+        creds_old.token = "tok-old"
+        creds_new = MagicMock()
+        creds_new.token = "tok-new"
+
+        google_client.get_service(creds_old)
+        google_client.get_service(creds_new)
+
+        assert mock_build.call_count == 2
+        # Only the new token's service should remain cached
+        assert "tok-new" in google_client._service_cache
+        assert "tok-old" not in google_client._service_cache
+
+
+@patch("ucal.logic.google_client.build")
 class TestListCalendars:
     """Tests for list_calendars()."""
 
     def test_returns_calendar_items(self, mock_build: MagicMock) -> None:
         """Returns the items list from the calendarList response."""
+        google_client._service_cache.clear()
+
         calendars = [
             {"id": "primary", "summary": "My Calendar"},
             {"id": "work@group.calendar.google.com", "summary": "Work"},
@@ -27,6 +65,8 @@ class TestListCalendars:
 
     def test_returns_empty_list_when_no_items(self, mock_build: MagicMock) -> None:
         """Returns empty list when response has no items key."""
+        google_client._service_cache.clear()
+
         mock_service = MagicMock()
         mock_service.calendarList().list().execute.return_value = {}
         mock_build.return_value = mock_service
@@ -41,6 +81,8 @@ class TestListEvents:
 
     def test_returns_events_single_page(self, mock_build: MagicMock) -> None:
         """Returns events from a single-page response."""
+        google_client._service_cache.clear()
+
         events = [
             {"id": "evt1", "summary": "Lunch"},
             {"id": "evt2", "summary": "Meeting"},
@@ -61,6 +103,8 @@ class TestListEvents:
 
     def test_handles_pagination(self, mock_build: MagicMock) -> None:
         """Collects events across multiple pages."""
+        google_client._service_cache.clear()
+
         page1 = {"items": [{"id": "e1"}], "nextPageToken": "page2"}
         page2 = {"items": [{"id": "e2"}]}
 
@@ -104,6 +148,8 @@ class TestListAllEvents:
         )
 
         assert len(result) == 2
+        # Concurrent execution may reorder results — sort for assertion
+        result.sort(key=lambda e: e["id"])
         assert result[0]["calendar_name"] == "Personal"
         assert result[0]["calendar_color"] == "#1b887a"
         assert result[1]["calendar_name"] == "Work"
@@ -123,3 +169,24 @@ class TestListAllEvents:
         )
 
         assert result[0]["calendar_color"] == "#4285f4"
+
+    def test_fetches_all_calendars_concurrently(
+        self, mock_list_cals: MagicMock, mock_list_events: MagicMock
+    ) -> None:
+        """Calls list_events for each calendar (thread pool)."""
+        mock_list_cals.return_value = [
+            {"id": "c1", "summary": "A"},
+            {"id": "c2", "summary": "B"},
+            {"id": "c3", "summary": "C"},
+        ]
+        mock_list_events.return_value = []
+
+        creds = MagicMock()
+        t_min = datetime(2026, 2, 23, tzinfo=UTC)
+        t_max = datetime(2026, 3, 2, tzinfo=UTC)
+
+        google_client.list_all_events(creds, t_min, t_max)
+
+        assert mock_list_events.call_count == 3
+        called_cal_ids = {call.args[1] for call in mock_list_events.call_args_list}
+        assert called_cal_ids == {"c1", "c2", "c3"}
