@@ -110,14 +110,25 @@ class TestBuildAuthUrl:
             "https://accounts.google.com/o/oauth2/auth?foo=bar",
             "state",
         )
+        mock_flow.code_verifier = "test-verifier"
         with patch("ucal.logic.auth._load_flow", return_value=mock_flow):
             url = auth.build_auth_url()
             assert "accounts.google.com" in url
+
+    def test_stores_code_verifier(self) -> None:
+        """Stores the PKCE code verifier in module state."""
+        mock_flow = MagicMock()
+        mock_flow.authorization_url.return_value = ("https://example.com", "state")
+        mock_flow.code_verifier = "pkce-verifier-123"
+        with patch("ucal.logic.auth._load_flow", return_value=mock_flow):
+            auth.build_auth_url()
+            assert auth._pending_code_verifier == "pkce-verifier-123"
 
     def test_passes_state(self) -> None:
         """Passes the state parameter through to authorization_url."""
         mock_flow = MagicMock()
         mock_flow.authorization_url.return_value = ("https://example.com", "state")
+        mock_flow.code_verifier = "test-verifier"
         with patch("ucal.logic.auth._load_flow", return_value=mock_flow):
             auth.build_auth_url(state="my-state")
             call_kwargs = mock_flow.authorization_url.call_args[1]
@@ -143,13 +154,18 @@ class TestExchangeCode:
 
         token_path = tmp_path / "token.json"
 
+        # Simulate build_auth_url having stored a code verifier
+        auth._pending_code_verifier = "test-pkce-verifier"
+
         with (
             patch("ucal.logic.auth._load_flow", return_value=mock_flow),
             patch.object(auth.CONFIG, "token_path", str(token_path)),
         ):
             result = auth.exchange_code("auth-code-123")
+            assert mock_flow.code_verifier == "test-pkce-verifier"
             mock_flow.fetch_token.assert_called_once_with(code="auth-code-123")
             assert result is mock_creds
+            assert auth._pending_code_verifier is None
             assert token_path.exists()
 
             saved = json.loads(token_path.read_text())

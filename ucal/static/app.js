@@ -97,15 +97,19 @@ function buildGridShell() {
   const today = new Date();
   const todayStr = dateStr(today);
 
-  // Header row: empty corner + 7 day headers
+  // Header row (grid row 1): empty corner + 7 day headers
   const corner = document.createElement("div");
   corner.className = "time-header";
+  corner.style.gridRow = "1";
+  corner.style.gridColumn = "1";
   grid.appendChild(corner);
 
   for (let d = 0; d < 7; d++) {
     const date = addDays(currentWeekStart, d);
     const hdr = document.createElement("div");
     hdr.className = "day-header";
+    hdr.style.gridRow = "1";
+    hdr.style.gridColumn = `${d + 2}`;
     if (dateStr(date) === todayStr) hdr.classList.add("today");
     hdr.innerHTML = `
       <div class="day-name">${DAY_NAMES[date.getDay()]}</div>
@@ -120,16 +124,24 @@ function buildGridShell() {
     alldayGrid.appendChild(alldayCol);
   }
 
-  // Hour rows: time label + 7 day cells
+  // Hour rows (grid rows 2+): time label + 7 day cells
+  // Explicit grid placement prevents day-column overlays from
+  // interfering with auto-placement.
   for (let h = START_HOUR; h < END_HOUR; h++) {
+    const row = h - START_HOUR + 2;
+
     const label = document.createElement("div");
     label.className = "time-label";
+    label.style.gridRow = `${row}`;
+    label.style.gridColumn = "1";
     label.innerHTML = `<span>${formatHour(h)}</span>`;
     grid.appendChild(label);
 
     for (let d = 0; d < 7; d++) {
       const cell = document.createElement("div");
       cell.className = "hour-cell";
+      cell.style.gridRow = `${row}`;
+      cell.style.gridColumn = `${d + 2}`;
       cell.dataset.hour = h;
       cell.dataset.day = d;
       grid.appendChild(cell);
@@ -141,7 +153,6 @@ function buildGridShell() {
     const col = document.createElement("div");
     col.className = "day-column";
     col.id = `day-col-${d}`;
-    // Position over the grid using CSS grid area
     col.style.gridColumn = `${d + 2}`;
     col.style.gridRow = `2 / ${2 + (END_HOUR - START_HOUR)}`;
     grid.appendChild(col);
