@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ucal</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="header-left">
+      <h1>ucal</h1>
+      <button id="btn-today">Today</button>
+      <button id="btn-prev" aria-label="Previous week">&larr;</button>
+      <button id="btn-next" aria-label="Next week">&rarr;</button>
+      <span id="week-range"></span>
+    </div>
+    <div class="header-right">
+      <span id="auth-status"></span>
+    </div>
+  </header>
+
+  <div id="auth-banner" class="auth-banner" hidden>
+    <p>Not connected to Google Calendar.
+      <a href="/auth/login">Sign in with Google</a>
+    </p>
+  </div>
+
+  <main>
+    <section id="allday-bar" class="allday-bar">
+      <div class="allday-label">all-day</div>
+      <div class="allday-grid" id="allday-grid"></div>
+    </section>
+
+    <section class="week-container">
+      <div class="week-grid" id="week-grid">
+        <!-- Time column + 7 day columns rendered by JS -->
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
