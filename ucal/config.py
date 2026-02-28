@@ -25,3 +25,9 @@ scopes: list[str] = [
 oauth_redirect_uri: str = os.getenv(
     "UCAL_OAUTH_REDIRECT_URI", f"http://{host}:{port}/auth/callback"
 )
+
+# Cache
+cache_path: str = os.getenv(
+    "UCAL_CACHE_PATH",
+    os.path.join(os.path.expanduser("~"), ".cache", "ucal", "events.json"),
+)

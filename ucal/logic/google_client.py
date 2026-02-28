@@ -6,6 +6,8 @@ from datetime import datetime
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
+from ucal.logic import cache
+
 
 def get_service(creds: Credentials):
     """Build and return a Google Calendar API service object.
@@ -148,3 +150,39 @@ def list_all_events(
             all_events.extend(future.result())
 
     return all_events
+
+
+def list_all_events_cached(
+    creds: Credentials,
+    time_min: datetime,
+    time_max: datetime,
+    *,
+    refresh: bool = False,
+) -> tuple[list[dict], str]:
+    """List events with file-backed caching.
+
+    Returns cached results when available.  Pass ``refresh=True`` to
+    bypass the cache and re-fetch from Google, updating the cache
+    with fresh data.
+
+    Args:
+        creds: Authenticated Google credentials.
+        time_min: Start of the time range (inclusive).
+        time_max: End of the time range (exclusive).
+        refresh: If ``True``, skip the cache and fetch from Google.
+
+    Returns:
+        A tuple of ``(events, cached_at)`` where *events* is the flat
+        list of event dicts and *cached_at* is the ISO 8601 timestamp
+        of when the data was cached.
+    """
+    key = cache.cache_key(time_min, time_max)
+
+    if not refresh:
+        hit = cache.get(key)
+        if hit is not None:
+            return hit.events, hit.cached_at
+
+    events = list_all_events(creds, time_min, time_max)
+    cached_at = cache.put(key, events)
+    return events, cached_at

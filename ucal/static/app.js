@@ -11,19 +11,27 @@ const MONTH_NAMES = [
 ];
 
 /** Current week start (Monday at midnight, local time). */
-let currentWeekStart = getMondayOfWeek(new Date());
+let currentWeekStart = getWeekFromHash() || getMondayOfWeek(new Date());
+
+/** ISO timestamp of when the currently displayed data was cached. */
+let lastCachedAt = null;
+
+/** Interval ID for the cache-age ticker. */
+let cacheAgeTicker = null;
 
 /* ── Bootstrap ─────────────────────────────────────────────── */
 
 document.addEventListener("DOMContentLoaded", async () => {
+  setWeekHash(currentWeekStart);
   setupNavigation();
   buildGridShell();
   const authed = await checkAuth();
   if (authed) {
-    await loadWeek();
+    await loadWeek(true); // page load/refresh → bypass cache
   }
   updateNowLine();
   setInterval(updateNowLine, 60_000);
+  cacheAgeTicker = setInterval(updateCacheAge, 10_000);
 });
 
 /* ── Auth ──────────────────────────────────────────────────── */
@@ -53,21 +61,24 @@ async function checkAuth() {
 function setupNavigation() {
   document.getElementById("btn-prev").addEventListener("click", () => {
     currentWeekStart = addDays(currentWeekStart, -7);
+    setWeekHash(currentWeekStart);
     loadWeek();
   });
   document.getElementById("btn-next").addEventListener("click", () => {
     currentWeekStart = addDays(currentWeekStart, 7);
+    setWeekHash(currentWeekStart);
     loadWeek();
   });
   document.getElementById("btn-today").addEventListener("click", () => {
     currentWeekStart = getMondayOfWeek(new Date());
+    setWeekHash(currentWeekStart);
     loadWeek();
   });
 }
 
 /* ── Data loading ──────────────────────────────────────────── */
 
-async function loadWeek() {
+async function loadWeek(refresh = false) {
   const weekEnd = addDays(currentWeekStart, 7);
   updateWeekRangeLabel(currentWeekStart, addDays(currentWeekStart, 6));
   buildGridShell();
@@ -77,9 +88,12 @@ async function loadWeek() {
       start: toISOLocal(currentWeekStart),
       end: toISOLocal(weekEnd),
     });
+    if (refresh) params.set("refresh", "true");
     const resp = await fetch(`/api/events?${params}`);
     if (!resp.ok) return;
     const events = await resp.json();
+    lastCachedAt = resp.headers.get("X-Cached-At");
+    updateCacheAge();
     renderEvents(events);
   } catch {
     // Network error — grid stays empty
@@ -250,6 +264,52 @@ function updateNowLine() {
   line.className = "now-line";
   line.style.top = `${top}px`;
   col.appendChild(line);
+}
+
+/* ── Cache age indicator ───────────────────────────────────── */
+
+function updateCacheAge() {
+  const el = document.getElementById("cache-age");
+  if (!el || !lastCachedAt) {
+    if (el) el.textContent = "";
+    return;
+  }
+
+  const cachedDate = new Date(lastCachedAt);
+  const ageMs = Date.now() - cachedDate.getTime();
+  const ageSec = Math.floor(ageMs / 1000);
+  const ageMin = Math.floor(ageSec / 60);
+  const ageHr = Math.floor(ageMin / 60);
+
+  let label;
+  if (ageSec < 10) label = "just now";
+  else if (ageSec < 60) label = `${ageSec}s ago`;
+  else if (ageMin < 60) label = `${ageMin}m ago`;
+  else label = `${ageHr}h ${ageMin % 60}m ago`;
+
+  el.textContent = `cached ${label}`;
+
+  // Color tiers: neutral → light red (>1h) → dark red (>6h)
+  if (ageHr >= 6) el.className = "cache-age cache-age-stale";
+  else if (ageHr >= 1) el.className = "cache-age cache-age-warn";
+  else el.className = "cache-age";
+}
+
+/* ── URL hash state ────────────────────────────────────────── */
+
+/** Read week start from URL hash (e.g. #week=2026-02-23). */
+function getWeekFromHash() {
+  const match = location.hash.match(/week=(\d{4}-\d{2}-\d{2})/);
+  if (!match) return null;
+  const d = new Date(match[1] + "T00:00:00");
+  if (isNaN(d.getTime())) return null;
+  return getMondayOfWeek(d);
+}
+
+/** Write current week to URL hash without triggering navigation. */
+function setWeekHash(monday) {
+  const iso = dateStr(monday);
+  history.replaceState(null, "", `#week=${iso}`);
 }
 
 /* ── Helpers ───────────────────────────────────────────────── */

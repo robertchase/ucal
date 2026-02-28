@@ -159,3 +159,71 @@ class TestListAllEvents:
         assert mock_list_events.call_count == 3
         called_cal_ids = {call.args[1] for call in mock_list_events.call_args_list}
         assert called_cal_ids == {"c1", "c2", "c3"}
+
+
+@patch("ucal.logic.google_client.list_all_events")
+@patch("ucal.logic.google_client.cache")
+class TestListAllEventsCached:
+    """Tests for list_all_events_cached()."""
+
+    def test_returns_cached_on_hit(
+        self, mock_cache: MagicMock, mock_list_all: MagicMock
+    ) -> None:
+        """Returns cached events without calling Google when cache hits."""
+        mock_entry = MagicMock()
+        mock_entry.events = [{"id": "cached"}]
+        mock_entry.cached_at = "2026-02-28T12:00:00+00:00"
+        mock_cache.cache_key.return_value = "key"
+        mock_cache.get.return_value = mock_entry
+
+        events, cached_at = google_client.list_all_events_cached(
+            MagicMock(),
+            datetime(2026, 2, 23, tzinfo=UTC),
+            datetime(2026, 3, 2, tzinfo=UTC),
+        )
+
+        assert events == [{"id": "cached"}]
+        assert cached_at == "2026-02-28T12:00:00+00:00"
+        mock_list_all.assert_not_called()
+
+    def test_fetches_and_caches_on_miss(
+        self, mock_cache: MagicMock, mock_list_all: MagicMock
+    ) -> None:
+        """Fetches from Google and stores in cache on a miss."""
+        fresh_events = [{"id": "fresh"}]
+        mock_cache.cache_key.return_value = "key"
+        mock_cache.get.return_value = None
+        mock_cache.put.return_value = "2026-02-28T12:00:00+00:00"
+        mock_list_all.return_value = fresh_events
+
+        events, cached_at = google_client.list_all_events_cached(
+            MagicMock(),
+            datetime(2026, 2, 23, tzinfo=UTC),
+            datetime(2026, 3, 2, tzinfo=UTC),
+        )
+
+        assert events == fresh_events
+        assert cached_at == "2026-02-28T12:00:00+00:00"
+        mock_list_all.assert_called_once()
+        mock_cache.put.assert_called_once_with("key", fresh_events)
+
+    def test_bypasses_cache_on_refresh(
+        self, mock_cache: MagicMock, mock_list_all: MagicMock
+    ) -> None:
+        """Skips cache and refetches when refresh=True."""
+        mock_cache.cache_key.return_value = "key"
+        mock_cache.put.return_value = "2026-02-28T12:05:00+00:00"
+        mock_list_all.return_value = [{"id": "fresh"}]
+
+        events, cached_at = google_client.list_all_events_cached(
+            MagicMock(),
+            datetime(2026, 2, 23, tzinfo=UTC),
+            datetime(2026, 3, 2, tzinfo=UTC),
+            refresh=True,
+        )
+
+        assert events == [{"id": "fresh"}]
+        assert cached_at == "2026-02-28T12:05:00+00:00"
+        mock_cache.get.assert_not_called()
+        mock_list_all.assert_called_once()
+        mock_cache.put.assert_called_once_with("key", [{"id": "fresh"}])

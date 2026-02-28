@@ -73,6 +73,26 @@ header {
 .header-right {
   font-size: 13px;
   color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.cache-age {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.cache-age-warn {
+  font-size: 11px;
+  color: #c0392b;
+}
+
+.cache-age-stale {
+  font-size: 11px;
+  color: #7b241c;
+  font-weight: 600;
 }
 
 /* Auth banner */
