@@ -6,16 +6,14 @@ from datetime import datetime
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-# Cache the service object so we don't re-fetch the discovery document
-# on every API call.  Keyed by credential token to handle re-auth.
-_service_cache: dict[str, object] = {}
-
 
 def get_service(creds: Credentials):
     """Build and return a Google Calendar API service object.
 
-    Caches the service keyed by the credential token so the discovery
-    document is fetched only once per credential lifetime.
+    Each call creates a fresh service with its own HTTP transport,
+    which is required for thread-safety when fetching calendars
+    concurrently.  The discovery document is loaded from a bundled
+    static file (no network I/O), so construction is fast.
 
     Args:
         creds: Authenticated Google credentials.
@@ -23,11 +21,7 @@ def get_service(creds: Credentials):
     Returns:
         A Google Calendar API service resource.
     """
-    key = creds.token or ""
-    if key not in _service_cache:
-        _service_cache.clear()  # only keep one service at a time
-        _service_cache[key] = build("calendar", "v3", credentials=creds)
-    return _service_cache[key]
+    return build("calendar", "v3", credentials=creds)
 
 
 def list_calendars(creds: Credentials) -> list[dict]:
