@@ -5,10 +5,13 @@ disabled.  The plain fallback uses ``|`` for bars and bare text
 for calendar names.
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 from ucal.logic.formatter import (
+    _extract_age,
+    _extract_doy,
     _extract_sun_times,
+    _format_age_line,
     format_day,
     format_today,
     format_week,
@@ -310,3 +313,336 @@ class TestSunriseSunsetFormatting:
         result = format_day([ev], other, plain=True)
         # On non-today dates, the event should render normally
         assert "All day" in result
+
+
+def _doy_event(day_num: int = 60, year: int = 2026) -> EventInfo:
+    """Create a Day of Year all-day EventInfo for testing.
+
+    Uses today's date because DOY is only extracted for today.
+    """
+    from datetime import timedelta
+
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+    return EventInfo(
+        id="doy1",
+        title=f"Day {day_num} of {year}",
+        start=today.isoformat(),
+        end=tomorrow.isoformat(),
+        all_day=True,
+        calendar_id="doy_cal",
+        calendar_name="Day of the Year",
+        calendar_color="#9e69af",
+    )
+
+
+def _age_event(
+    days: int = 12345,
+    factors: str = "3 5 823",
+) -> EventInfo:
+    """Create an age all-day EventInfo for testing.
+
+    Uses today's date because age is only extracted for today.
+    """
+    from datetime import timedelta
+
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+    return EventInfo(
+        id="age1",
+        title=f"{days} {{{factors}}}",
+        start=today.isoformat(),
+        end=tomorrow.isoformat(),
+        all_day=True,
+        calendar_id="age_cal",
+        calendar_name="age",
+        calendar_color="#7986cb",
+    )
+
+
+def _prime_event() -> EventInfo:
+    """Create a prime calendar all-day EventInfo for testing.
+
+    Uses today's date because prime events are only hidden for today.
+    """
+    from datetime import timedelta
+
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+    return EventInfo(
+        id="prime1",
+        title="12347 is prime",
+        start=today.isoformat(),
+        end=tomorrow.isoformat(),
+        all_day=True,
+        calendar_id="prime_cal",
+        calendar_name="prime",
+        calendar_color="#e67c73",
+    )
+
+
+class TestExtractDoy:
+    """Tests for _extract_doy."""
+
+    def test_match(self) -> None:
+        """Extracts day number from matching event."""
+        ev = _doy_event(60, 2026)
+        result = _extract_doy([ev])
+        assert result is not None
+        day_num, matched = result
+        assert day_num == 60
+        assert matched is ev
+
+    def test_no_match(self) -> None:
+        """Returns None when no DOY event exists."""
+        ev = _timed_event()
+        assert _extract_doy([ev]) is None
+
+    def test_empty_list(self) -> None:
+        """Returns None for empty event list."""
+        assert _extract_doy([]) is None
+
+    def test_different_day_number(self) -> None:
+        """Handles various day numbers."""
+        ev = _doy_event(365, 2026)
+        result = _extract_doy([ev])
+        assert result is not None
+        assert result[0] == 365
+
+
+class TestExtractAge:
+    """Tests for _extract_age."""
+
+    def test_match(self) -> None:
+        """Extracts days and factors from matching event."""
+        ev = _age_event(12345, "3 5 823")
+        result = _extract_age([ev])
+        assert result is not None
+        days, factors, matched = result
+        assert days == 12345
+        assert factors == [3, 5, 823]
+        assert matched is ev
+
+    def test_prime_number(self) -> None:
+        """Handles a prime age (single factor = the number)."""
+        ev = _age_event(12347, "12347")
+        result = _extract_age([ev])
+        assert result is not None
+        days, factors, _ = result
+        assert days == 12347
+        assert factors == [12347]
+
+    def test_no_match_wrong_calendar(self) -> None:
+        """Returns None when calendar name is not 'age'."""
+        from datetime import timedelta
+
+        today = date.today()
+        tomorrow = today + timedelta(days=1)
+        ev = EventInfo(
+            id="x",
+            title="12345 {3 5 823}",
+            start=today.isoformat(),
+            end=tomorrow.isoformat(),
+            all_day=True,
+            calendar_id="other",
+            calendar_name="Other",
+            calendar_color="#000",
+        )
+        assert _extract_age([ev]) is None
+
+    def test_empty_list(self) -> None:
+        """Returns None for empty event list."""
+        assert _extract_age([]) is None
+
+
+class TestFormatAgeLine:
+    """Tests for _format_age_line."""
+
+    def test_composite(self) -> None:
+        """Composite number shows factorization."""
+        assert _format_age_line(12345, [3, 5, 823]) == "12345 = 3 × 5 × 823"
+
+    def test_prime(self) -> None:
+        """Prime number shows 'is Prime' label."""
+        assert _format_age_line(12347, [12347]) == "12347 is Prime"
+
+    def test_no_factors(self) -> None:
+        """Empty factors shows just the number."""
+        assert _format_age_line(12345, []) == "12345"
+
+    def test_repeated_factors(self) -> None:
+        """Repeated factors are shown individually."""
+        assert _format_age_line(12, [2, 2, 3]) == "12 = 2 × 2 × 3"
+
+
+class TestDoyFormatting:
+    """Tests for Day of Year display in day formatting."""
+
+    def test_doy_in_header_plain(self) -> None:
+        """Plain output includes DOY in header."""
+        doy = _doy_event(60)
+        today = date.today()
+        result = format_day([doy], today, plain=True)
+        assert "(day 60)" in result
+
+    def test_doy_hidden_as_event(self) -> None:
+        """DOY event is not shown as a regular all-day event."""
+        doy = _doy_event(60)
+        today = date.today()
+        result = format_day([doy], today, plain=True)
+        assert "Day 60 of" not in result
+        assert "All day" not in result
+
+    def test_doy_not_extracted_for_other_days(self) -> None:
+        """DOY is shown as a normal event on non-today dates."""
+        from datetime import timedelta
+
+        other = date(2026, 2, 28)
+        next_day = other + timedelta(days=1)
+        ev = EventInfo(
+            id="doy1",
+            title="Day 59 of 2026",
+            start=other.isoformat(),
+            end=next_day.isoformat(),
+            all_day=True,
+            calendar_id="doy_cal",
+            calendar_name="Day of the Year",
+            calendar_color="#9e69af",
+        )
+        result = format_day([ev], other, plain=True)
+        assert "All day" in result
+        assert "(day 59)" not in result
+
+
+class TestAgeFormatting:
+    """Tests for age display in day formatting."""
+
+    def test_age_line_in_plain(self) -> None:
+        """Plain output includes formatted age line."""
+        ev = _age_event(12345, "3 5 823")
+        today = date.today()
+        result = format_day([ev], today, plain=True)
+        assert "12345 = 3 × 5 × 823" in result
+
+    def test_age_hidden_as_event(self) -> None:
+        """Age event is not shown as a regular all-day event."""
+        ev = _age_event(12345, "3 5 823")
+        today = date.today()
+        result = format_day([ev], today, plain=True)
+        assert "All day" not in result
+        assert "{" not in result
+
+    def test_prime_age_in_plain(self) -> None:
+        """Prime age shows 'is Prime' label."""
+        ev = _age_event(12347, "12347")
+        today = date.today()
+        result = format_day([ev], today, plain=True)
+        assert "12347 is Prime" in result
+
+    def test_age_not_extracted_for_other_days(self) -> None:
+        """Age is shown as a normal event on non-today dates."""
+        from datetime import timedelta
+
+        other = date(2026, 2, 28)
+        next_day = other + timedelta(days=1)
+        ev = EventInfo(
+            id="age1",
+            title="12345 {3 5 823}",
+            start=other.isoformat(),
+            end=next_day.isoformat(),
+            all_day=True,
+            calendar_id="age_cal",
+            calendar_name="age",
+            calendar_color="#7986cb",
+        )
+        result = format_day([ev], other, plain=True)
+        assert "All day" in result
+
+
+class TestPrimeCalendarHiding:
+    """Tests for prime calendar event hiding."""
+
+    def test_prime_hidden_today(self) -> None:
+        """Prime calendar events are hidden for today."""
+        ev = _prime_event()
+        today = date.today()
+        result = format_day([ev], today, plain=True)
+        assert "prime" not in result.lower().split("\n", 1)[-1]
+        assert "12347" not in result
+
+    def test_prime_shown_other_days(self) -> None:
+        """Prime calendar events are shown normally on non-today dates."""
+        from datetime import timedelta
+
+        other = date(2026, 2, 28)
+        next_day = other + timedelta(days=1)
+        ev = EventInfo(
+            id="prime1",
+            title="12347 is prime",
+            start=other.isoformat(),
+            end=next_day.isoformat(),
+            all_day=True,
+            calendar_id="prime_cal",
+            calendar_name="prime",
+            calendar_color="#e67c73",
+        )
+        result = format_day([ev], other, plain=True)
+        assert "All day" in result
+
+    def test_prime_hidden_with_age(self) -> None:
+        """Both prime and age are handled together."""
+        age = _age_event(12347, "12347")
+        prime = _prime_event()
+        today = date.today()
+        result = format_day([age, prime], today, plain=True)
+        assert "12347 is Prime" in result
+        # Prime event's title should not appear
+        assert "is prime" not in result
+
+
+class TestAllSpecialEventsTogether:
+    """Tests for combined special event handling."""
+
+    def test_all_specials_today(self) -> None:
+        """All special events are extracted and displayed for today."""
+        sun = _sun_event()
+        doy = _doy_event(60)
+        age = _age_event(12345, "3 5 823")
+        prime = _prime_event()
+        today = date.today()
+        result = format_day([sun, doy, age, prime], today, plain=True)
+        assert "(day 60)" in result
+        assert "sunrise 6:42am" in result
+        assert "sunset 6:03pm" in result
+        assert "12345 = 3 × 5 × 823" in result
+        assert "All day" not in result
+        assert "(no events)" not in result
+
+    def test_specials_with_regular_events(self) -> None:
+        """Special events coexist with regular events."""
+        sun = _sun_event()
+        doy = _doy_event(60)
+        age = _age_event(12345, "3 5 823")
+        today = date.today()
+        today_iso = today.isoformat()
+        ev = _timed_event(
+            start=f"{today_iso}T09:00:00-05:00",
+            end=f"{today_iso}T10:00:00-05:00",
+        )
+        regular_allday = _allday_event(
+            start=today_iso,
+            end=(today + timedelta(days=1)).isoformat(),
+        )
+        result = format_day([sun, doy, age, ev, regular_allday], today, plain=True)
+        assert "(day 60)" in result
+        assert "sunrise 6:42am" in result
+        assert "12345 = 3 × 5 × 823" in result
+        assert "Standup" in result
+        assert "Holiday" in result
+
+    def test_only_specials_no_empty_placeholder(self) -> None:
+        """No '(no events)' when only special events exist."""
+        doy = _doy_event(60)
+        today = date.today()
+        result = format_day([doy], today, plain=True)
+        assert "(no events)" not in result

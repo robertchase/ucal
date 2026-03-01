@@ -13,6 +13,12 @@ const MONTH_NAMES = [
 /** Regex to detect sunrise/sunset calendar events. */
 const SUN_RE = /Sunrise:\s*([\d:]+\s*[ap]m),\s*Sunset:\s*([\d:]+\s*[ap]m)/i;
 
+/** Regex to detect Day of Year events. */
+const DOY_RE = /Day\s+(\d+)\s+of\s+\d{4}/i;
+
+/** Regex to detect age events (title format: "<days> {<factors>}"). */
+const AGE_RE = /(\d+)\s+\{([^}]*)\}/;
+
 /** Current week start (Monday at midnight, local time). */
 let currentWeekStart = getWeekFromHash() || getMondayOfWeek(new Date());
 
@@ -188,13 +194,32 @@ function renderEvents(events) {
   let alldayEvents = events.filter((e) => e.all_day);
   const timedEvents = events.filter((e) => !e.all_day);
 
-  // Extract sunrise/sunset for today only
+  // Extract special events for today only
   const todayStr = dateStr(new Date());
+
   const sunMatch = extractSunTimes(alldayEvents, todayStr);
   if (sunMatch) {
     alldayEvents = alldayEvents.filter((e) => e !== sunMatch.event);
     injectSunTimes(sunMatch.sunrise, sunMatch.sunset);
   }
+
+  const doyMatch = extractDoy(alldayEvents, todayStr);
+  if (doyMatch) {
+    alldayEvents = alldayEvents.filter((e) => e !== doyMatch.event);
+    injectDoy(doyMatch.dayNum);
+  }
+
+  const ageMatch = extractAge(alldayEvents, todayStr);
+  if (ageMatch) {
+    alldayEvents = alldayEvents.filter((e) => e !== ageMatch.event);
+    injectAge(ageMatch.days, ageMatch.factors);
+  }
+
+  // Hide "prime" calendar events for today
+  alldayEvents = alldayEvents.filter((e) => {
+    if (!coversDate(e, todayStr)) return true;
+    return !(e.calendar_name && e.calendar_name.toLowerCase() === "prime");
+  });
 
   renderAllDayEvents(alldayEvents);
   renderTimedEvents(timedEvents);
@@ -206,11 +231,7 @@ function extractSunTimes(alldayEvents, targetDateStr) {
   for (const event of alldayEvents) {
     const m = SUN_RE.exec(event.title);
     if (!m) continue;
-    // Check if event covers the target date
-    const startDate = new Date(event.start + "T00:00:00");
-    const endDate = new Date(event.end + "T00:00:00");
-    const target = new Date(targetDateStr + "T00:00:00");
-    if (target >= startDate && target < endDate) {
+    if (coversDate(event, targetDateStr)) {
       return { sunrise: m[1], sunset: m[2], event };
     }
   }
@@ -221,7 +242,6 @@ function extractSunTimes(alldayEvents, targetDateStr) {
 function injectSunTimes(sunrise, sunset) {
   const todayHeader = document.querySelector(".day-header.today");
   if (!todayHeader) return;
-  // Remove any existing sun-times line (from a previous render)
   const existing = todayHeader.querySelector(".sun-times");
   if (existing) existing.remove();
 
@@ -229,6 +249,77 @@ function injectSunTimes(sunrise, sunset) {
   el.className = "sun-times";
   el.textContent = `\u25d0 ${sunrise} \u00b7 ${sunset} \u25d1`;
   el.title = `Sunrise ${sunrise}, Sunset ${sunset}`;
+  todayHeader.appendChild(el);
+}
+
+/** Check whether an all-day event covers a given date string. */
+function coversDate(event, dateString) {
+  const startDate = new Date(event.start + "T00:00:00");
+  const endDate = new Date(event.end + "T00:00:00");
+  const target = new Date(dateString + "T00:00:00");
+  return target >= startDate && target < endDate;
+}
+
+/** Find a Day of Year event that falls on the given date. */
+function extractDoy(alldayEvents, targetDateStr) {
+  for (const event of alldayEvents) {
+    const m = DOY_RE.exec(event.title);
+    if (!m) continue;
+    if (coversDate(event, targetDateStr)) {
+      return { dayNum: parseInt(m[1], 10), event };
+    }
+  }
+  return null;
+}
+
+/** Inject the day-of-year number into today's day header. */
+function injectDoy(dayNum) {
+  const todayHeader = document.querySelector(".day-header.today");
+  if (!todayHeader) return;
+  const existing = todayHeader.querySelector(".day-of-year");
+  if (existing) existing.remove();
+
+  const el = document.createElement("div");
+  el.className = "day-of-year";
+  el.textContent = `day ${dayNum}`;
+  todayHeader.appendChild(el);
+}
+
+/** Find an age event (calendar_name "age") that falls on the given date. */
+function extractAge(alldayEvents, targetDateStr) {
+  for (const event of alldayEvents) {
+    if (!(event.calendar_name && event.calendar_name.toLowerCase() === "age")) continue;
+    const m = AGE_RE.exec(event.title);
+    if (!m) continue;
+    if (coversDate(event, targetDateStr)) {
+      const days = parseInt(m[1], 10);
+      const factorsStr = m[2].trim();
+      const factors = factorsStr ? factorsStr.split(/\s+/).map(Number) : [];
+      return { days, factors, event };
+    }
+  }
+  return null;
+}
+
+/** Format and inject an age line into today's day header. */
+function injectAge(days, factors) {
+  const todayHeader = document.querySelector(".day-header.today");
+  if (!todayHeader) return;
+  const existing = todayHeader.querySelector(".age-info");
+  if (existing) existing.remove();
+
+  let text;
+  if (factors.length === 1 && factors[0] === days) {
+    text = `${days} is Prime`;
+  } else if (factors.length > 0) {
+    text = `${days} = ${factors.join(" \u00d7 ")}`;
+  } else {
+    text = `${days}`;
+  }
+
+  const el = document.createElement("div");
+  el.className = "age-info";
+  el.textContent = text;
   todayHeader.appendChild(el);
 }
 

@@ -321,6 +321,80 @@ def _box_divider_sun(
     return f"{lt}{h}{left_label}{h * fill}{right_label}{h}{rt}"
 
 
+# Day of Year extraction ───────────────────────────────────────
+
+_DOY_RE = re.compile(r"Day\s+(\d+)\s+of\s+\d{4}", re.IGNORECASE)
+
+
+def _extract_doy(
+    events: list[EventInfo],
+) -> tuple[int, EventInfo] | None:
+    """Find a Day of Year event and extract the day number.
+
+    Scans *events* for a title matching ``"Day <n> of <YYYY>"``.
+
+    Args:
+        events: List of events to scan.
+
+    Returns:
+        ``(day_number, matched_event)`` or ``None``.
+    """
+    for ev in events:
+        m = _DOY_RE.search(ev.title)
+        if m:
+            return int(m.group(1)), ev
+    return None
+
+
+# Age extraction ──────────────────────────────────────────────
+
+_AGE_RE = re.compile(r"(\d+)\s+\{([^}]*)\}")
+
+
+def _extract_age(
+    events: list[EventInfo],
+) -> tuple[int, list[int], EventInfo] | None:
+    """Find an age event and extract days and prime factors.
+
+    Matches events from the ``"age"`` calendar with title format
+    ``"<days> {<factor1> <factor2> ...}"``.
+
+    Args:
+        events: List of events to scan.
+
+    Returns:
+        ``(days, factors, matched_event)`` or ``None``.
+    """
+    for ev in events:
+        if not (ev.calendar_name and ev.calendar_name.lower() == "age"):
+            continue
+        m = _AGE_RE.search(ev.title)
+        if m:
+            days = int(m.group(1))
+            factors_str = m.group(2).strip()
+            factors = [int(f) for f in factors_str.split()] if factors_str else []
+            return days, factors, ev
+    return None
+
+
+def _format_age_line(days: int, factors: list[int]) -> str:
+    """Format age days and prime factors for display.
+
+    Args:
+        days: Age in days.
+        factors: Prime factors of the age.
+
+    Returns:
+        Formatted string like ``"12345 = 3 × 5 × 823"`` or
+        ``"12347 is Prime"``.
+    """
+    if len(factors) == 1 and factors[0] == days:
+        return f"{days} is Prime"
+    if factors:
+        return f"{days} = {' \u00d7 '.join(str(f) for f in factors)}"
+    return str(days)
+
+
 # Formatting helpers ───────────────────────────────────────────
 
 
@@ -521,20 +595,50 @@ def _format_day_plain(
     """
     weekday = DAY_NAMES[d.weekday()]
     month = MONTH_NAMES[d.month - 1]
-    header = f"{weekday} {month} {d.day}, {d.year}"
-    lines = [header]
-
-    # Extract sunrise/sunset for today only
     is_today = d == date.today()
-    sun = _extract_sun_times(allday + timed) if is_today else None
+
+    # Extract special events (today only)
+    all_events = allday + timed
+
+    sun = _extract_sun_times(all_events) if is_today else None
     if sun:
         sunrise, sunset, sun_ev = sun
         allday = [e for e in allday if e is not sun_ev]
         timed = [e for e in timed if e is not sun_ev]
+
+    doy = _extract_doy(all_events) if is_today else None
+    if doy:
+        doy_num, doy_ev = doy
+        allday = [e for e in allday if e is not doy_ev]
+        timed = [e for e in timed if e is not doy_ev]
+
+    age_info = _extract_age(allday) if is_today else None
+    if age_info:
+        age_days, age_factors, age_ev = age_info
+        allday = [e for e in allday if e is not age_ev]
+
+    if is_today:
+        allday = [
+            e
+            for e in allday
+            if not (e.calendar_name and e.calendar_name.lower() == "prime")
+        ]
+
+    # Build header with optional DOY suffix
+    header = f"{weekday} {month} {d.day}, {d.year}"
+    if doy:
+        header = f"{header} (day {doy_num})"
+    lines = [header]
+
+    if sun:
         lines.append(f"  (sunrise {sunrise} / sunset {sunset})")
+    if age_info:
+        lines.append(f"  {_format_age_line(age_days, age_factors)}")
+
+    has_special = bool(sun or doy or age_info)
 
     if not allday and not timed:
-        if not sun:
+        if not has_special:
             lines.append("  (no events)")
     else:
         for ev in allday:
@@ -573,15 +677,39 @@ def _format_day_boxed(
         Box-framed string with colored bars.
     """
     width = min(_term_width(), 72)
-    header = _format_date_header(d)
     is_today = d == date.today()
 
-    # Extract sunrise/sunset for today only
-    sun = _extract_sun_times(allday + timed) if is_today else None
+    # Extract special events (today only)
+    all_events = allday + timed
+
+    sun = _extract_sun_times(all_events) if is_today else None
     if sun:
         sunrise, sunset, sun_ev = sun
         allday = [e for e in allday if e is not sun_ev]
         timed = [e for e in timed if e is not sun_ev]
+
+    doy = _extract_doy(all_events) if is_today else None
+    if doy:
+        doy_num, doy_ev = doy
+        allday = [e for e in allday if e is not doy_ev]
+        timed = [e for e in timed if e is not doy_ev]
+
+    age_info = _extract_age(allday) if is_today else None
+    if age_info:
+        age_days, age_factors, age_ev = age_info
+        allday = [e for e in allday if e is not age_ev]
+
+    if is_today:
+        allday = [
+            e
+            for e in allday
+            if not (e.calendar_name and e.calendar_name.lower() == "prime")
+        ]
+
+    # Build header with optional DOY suffix
+    header = _format_date_header(d)
+    if doy:
+        header = f"{header}  {_dim(f'(day {doy_num})')}"
 
     lines = [_box_top(width, heavy=is_today)]
     lines.append(_box_row(header, width, heavy=is_today))
@@ -590,8 +718,15 @@ def _format_day_boxed(
     else:
         lines.append(_box_divider(width, heavy=is_today))
 
+    has_special = bool(sun or doy or age_info)
+
+    if age_info:
+        age_text = _dim(_format_age_line(age_days, age_factors))
+        lines.append(_box_row(age_text, width, heavy=is_today))
+
     if not allday and not timed:
-        lines.append(_box_row(_dim("(no events)"), width, heavy=is_today))
+        if not has_special:
+            lines.append(_box_row(_dim("(no events)"), width, heavy=is_today))
     else:
         for ev in allday:
             lines.append(
