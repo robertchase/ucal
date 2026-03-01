@@ -27,7 +27,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   buildGridShell();
   const authed = await checkAuth();
   if (authed) {
-    await loadWeek(true); // page load/refresh → bypass cache
+    await loadWeek(); // use cache; refresh icon bypasses it
   }
   updateNowLine();
   setInterval(updateNowLine, 60_000);
@@ -73,6 +73,12 @@ function setupNavigation() {
     currentWeekStart = getMondayOfWeek(new Date());
     setWeekHash(currentWeekStart);
     loadWeek();
+  });
+  document.getElementById("btn-refresh").addEventListener("click", async () => {
+    const btn = document.getElementById("btn-refresh");
+    btn.classList.add("spinning");
+    await loadWeek(true);
+    btn.classList.remove("spinning");
   });
 }
 

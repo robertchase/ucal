@@ -121,11 +121,12 @@ def list_all_events(
     time_min: datetime,
     time_max: datetime,
 ) -> list[dict]:
-    """List events across all calendars in a time range.
+    """List events across all selected calendars in a time range.
 
-    Fetches the calendar list, then events from each calendar
-    **concurrently** using a thread pool, attaching calendar
-    metadata (name and color) to each event.
+    Fetches the calendar list, filters to calendars the user has
+    enabled (``selected`` in Google Calendar), then fetches events
+    from each **concurrently** using a thread pool, attaching
+    calendar metadata (name and color) to each event.
 
     Args:
         creds: Authenticated Google credentials.
@@ -136,7 +137,10 @@ def list_all_events(
         Flat list of event dicts, each enriched with
         ``calendar_name`` and ``calendar_color`` keys.
     """
-    calendars = list_calendars(creds)
+    calendars = [cal for cal in list_calendars(creds) if cal.get("selected") is True]
+    if not calendars:
+        return []
+
     all_events: list[dict] = []
 
     with ThreadPoolExecutor(max_workers=min(len(calendars), 10)) as pool:

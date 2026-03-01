@@ -75,20 +75,25 @@ def day(date: str | None, refresh: bool, plain: bool) -> None:
 
     key = cache.cache_key(week_start, week_end)
 
-    if refresh:
+    hit = None if refresh else cache.get(key)
+
+    if hit is not None:
+        raw = hit.events
+        cached_at = hit.cached_at
+    else:
+        # Auto-refresh when the target is in the current week;
+        # for other weeks, require an explicit --refresh.
+        current_week_start = _monday_of(now)
+        if not refresh and week_start != current_week_start:
+            click.echo("No cached data. Run with --refresh or use the web UI.")
+            return
+
         from ucal.logic.google_client import list_all_events_cached
 
         creds = _require_creds()
         raw, cached_at = list_all_events_cached(
             creds, week_start, week_end, refresh=True
         )
-    else:
-        hit = cache.get(key)
-        if hit is None:
-            click.echo("No cached data. Run with --refresh or use the web UI.")
-            return
-        raw = hit.events
-        cached_at = hit.cached_at
 
     events = transform_events(raw)
     click.echo(format_today(events, target, plain=plain, cached_at=cached_at))

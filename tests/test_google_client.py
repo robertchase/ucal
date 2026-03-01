@@ -102,8 +102,18 @@ class TestListAllEvents:
     ) -> None:
         """Merges events from all calendars with color metadata."""
         mock_list_cals.return_value = [
-            {"id": "cal1", "summary": "Personal", "backgroundColor": "#1b887a"},
-            {"id": "cal2", "summary": "Work", "backgroundColor": "#4285f4"},
+            {
+                "id": "cal1",
+                "summary": "Personal",
+                "backgroundColor": "#1b887a",
+                "selected": True,
+            },
+            {
+                "id": "cal2",
+                "summary": "Work",
+                "backgroundColor": "#4285f4",
+                "selected": True,
+            },
         ]
         mock_list_events.side_effect = [
             [{"id": "e1", "summary": "Dentist"}],
@@ -128,7 +138,9 @@ class TestListAllEvents:
         self, mock_list_cals: MagicMock, mock_list_events: MagicMock
     ) -> None:
         """Falls back to default blue when calendar has no backgroundColor."""
-        mock_list_cals.return_value = [{"id": "cal1", "summary": "No Color"}]
+        mock_list_cals.return_value = [
+            {"id": "cal1", "summary": "No Color", "selected": True}
+        ]
         mock_list_events.return_value = [{"id": "e1", "summary": "Event"}]
 
         result = google_client.list_all_events(
@@ -144,9 +156,9 @@ class TestListAllEvents:
     ) -> None:
         """Calls list_events for each calendar (thread pool)."""
         mock_list_cals.return_value = [
-            {"id": "c1", "summary": "A"},
-            {"id": "c2", "summary": "B"},
-            {"id": "c3", "summary": "C"},
+            {"id": "c1", "summary": "A", "selected": True},
+            {"id": "c2", "summary": "B", "selected": True},
+            {"id": "c3", "summary": "C", "selected": True},
         ]
         mock_list_events.return_value = []
 
