@@ -7,7 +7,12 @@ for calendar names.
 
 from datetime import date
 
-from ucal.logic.formatter import format_day, format_today, format_week
+from ucal.logic.formatter import (
+    _extract_sun_times,
+    format_day,
+    format_today,
+    format_week,
+)
 from ucal.logic.transforms import EventInfo
 
 
@@ -179,3 +184,129 @@ class TestFormatWeek:
         """Empty week shows '(no events)' for every day."""
         result = format_week([], date(2026, 2, 23))
         assert result.count("(no events)") == 7
+
+
+def _sun_event() -> EventInfo:
+    """Create a sunrise/sunset all-day EventInfo for testing.
+
+    Uses today's date because sun times are only rendered for today.
+    """
+    from datetime import timedelta
+
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+    return EventInfo(
+        id="sun1",
+        title="Sunrise: 6:42am, Sunset: 6:03pm",
+        start=today.isoformat(),
+        end=tomorrow.isoformat(),
+        all_day=True,
+        calendar_id="sun_cal",
+        calendar_name="Sunrise Sunset",
+        calendar_color="#ff9800",
+    )
+
+
+class TestExtractSunTimes:
+    """Tests for _extract_sun_times."""
+
+    def test_match(self) -> None:
+        """Extracts sunrise and sunset times from matching event."""
+        ev = _sun_event()
+        result = _extract_sun_times([ev])
+        assert result is not None
+        sunrise, sunset, matched = result
+        assert sunrise == "6:42am"
+        assert sunset == "6:03pm"
+        assert matched is ev
+
+    def test_no_match(self) -> None:
+        """Returns None when no sunrise/sunset event exists."""
+        ev = _timed_event()
+        assert _extract_sun_times([ev]) is None
+
+    def test_empty_list(self) -> None:
+        """Returns None for empty event list."""
+        assert _extract_sun_times([]) is None
+
+    def test_varied_format(self) -> None:
+        """Handles spacing variations in the title."""
+        ev = EventInfo(
+            id="sun2",
+            title="Sunrise:  7:15 am, Sunset:  5:30 pm",
+            start="2026-02-28",
+            end="2026-03-01",
+            all_day=True,
+            calendar_id="sun_cal",
+            calendar_name="Sun",
+            calendar_color="#ff9800",
+        )
+        result = _extract_sun_times([ev])
+        assert result is not None
+        sunrise, sunset, _ = result
+        assert sunrise == "7:15 am"
+        assert sunset == "5:30 pm"
+
+
+class TestSunriseSunsetFormatting:
+    """Tests for sunrise/sunset display in day formatting."""
+
+    def test_sun_event_excluded_from_events(self) -> None:
+        """Sunrise/sunset event is not shown as a regular event line."""
+        sun = _sun_event()
+        today = date.today()
+        result = format_day([sun], today)
+        assert "Sunrise:" not in result
+        assert "All day" not in result
+
+    def test_sun_times_in_plain_output(self) -> None:
+        """Plain output includes sunrise/sunset summary line."""
+        sun = _sun_event()
+        today = date.today()
+        result = format_day([sun], today, plain=True)
+        assert "sunrise 6:42am" in result
+        assert "sunset 6:03pm" in result
+        # Should not show as a regular event
+        assert "All day" not in result
+
+    def test_sun_with_other_events(self) -> None:
+        """Sunrise/sunset is extracted while other events remain."""
+        sun = _sun_event()
+        today = date.today()
+        today_iso = today.isoformat()
+        ev = _timed_event(
+            start=f"{today_iso}T09:00:00-05:00",
+            end=f"{today_iso}T10:00:00-05:00",
+        )
+        result = format_day([sun, ev], today, plain=True)
+        assert "sunrise 6:42am" in result
+        assert "Standup" in result
+        # The sun event title should not appear as a line
+        assert "Sunrise:" not in result
+
+    def test_no_events_placeholder_with_sun_only(self) -> None:
+        """When sunrise/sunset is the only event, no '(no events)' shown."""
+        sun = _sun_event()
+        today = date.today()
+        result = format_day([sun], today, plain=True)
+        assert "(no events)" not in result
+
+    def test_sun_not_extracted_for_other_days(self) -> None:
+        """Sunrise/sunset is shown as a normal event on non-today dates."""
+        from datetime import timedelta
+
+        other = date(2026, 2, 28)
+        next_day = other + timedelta(days=1)
+        ev = EventInfo(
+            id="sun1",
+            title="Sunrise: 6:42am, Sunset: 6:03pm",
+            start=other.isoformat(),
+            end=next_day.isoformat(),
+            all_day=True,
+            calendar_id="sun_cal",
+            calendar_name="Sunrise Sunset",
+            calendar_color="#ff9800",
+        )
+        result = format_day([ev], other, plain=True)
+        # On non-today dates, the event should render normally
+        assert "All day" in result

@@ -10,6 +10,9 @@ const MONTH_NAMES = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+/** Regex to detect sunrise/sunset calendar events. */
+const SUN_RE = /Sunrise:\s*([\d:]+\s*[ap]m),\s*Sunset:\s*([\d:]+\s*[ap]m)/i;
+
 /** Current week start (Monday at midnight, local time). */
 let currentWeekStart = getWeekFromHash() || getMondayOfWeek(new Date());
 
@@ -182,12 +185,51 @@ function buildGridShell() {
 /* ── Event rendering ───────────────────────────────────────── */
 
 function renderEvents(events) {
-  const alldayEvents = events.filter((e) => e.all_day);
+  let alldayEvents = events.filter((e) => e.all_day);
   const timedEvents = events.filter((e) => !e.all_day);
+
+  // Extract sunrise/sunset for today only
+  const todayStr = dateStr(new Date());
+  const sunMatch = extractSunTimes(alldayEvents, todayStr);
+  if (sunMatch) {
+    alldayEvents = alldayEvents.filter((e) => e !== sunMatch.event);
+    injectSunTimes(sunMatch.sunrise, sunMatch.sunset);
+  }
 
   renderAllDayEvents(alldayEvents);
   renderTimedEvents(timedEvents);
   updateNowLine();
+}
+
+/** Find a sunrise/sunset event that falls on the given date string. */
+function extractSunTimes(alldayEvents, targetDateStr) {
+  for (const event of alldayEvents) {
+    const m = SUN_RE.exec(event.title);
+    if (!m) continue;
+    // Check if event covers the target date
+    const startDate = new Date(event.start + "T00:00:00");
+    const endDate = new Date(event.end + "T00:00:00");
+    const target = new Date(targetDateStr + "T00:00:00");
+    if (target >= startDate && target < endDate) {
+      return { sunrise: m[1], sunset: m[2], event };
+    }
+  }
+  return null;
+}
+
+/** Inject a sun-times line into today's day header. */
+function injectSunTimes(sunrise, sunset) {
+  const todayHeader = document.querySelector(".day-header.today");
+  if (!todayHeader) return;
+  // Remove any existing sun-times line (from a previous render)
+  const existing = todayHeader.querySelector(".sun-times");
+  if (existing) existing.remove();
+
+  const el = document.createElement("div");
+  el.className = "sun-times";
+  el.textContent = `\u25d0 ${sunrise} \u00b7 ${sunset} \u25d1`;
+  el.title = `Sunrise ${sunrise}, Sunset ${sunset}`;
+  todayHeader.appendChild(el);
 }
 
 function renderAllDayEvents(events) {

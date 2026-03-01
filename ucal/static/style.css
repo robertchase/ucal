@@ -244,6 +244,13 @@ main {
   justify-content: center;
 }
 
+.sun-times {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 1px;
+  letter-spacing: 0.3px;
+}
+
 .time-header {
   position: sticky;
   top: 0;

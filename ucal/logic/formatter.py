@@ -5,6 +5,7 @@ TTY.  Falls back to plain text otherwise (e.g. piped to a file).
 """
 
 import os
+import re
 import sys
 from datetime import UTC, date, datetime, timedelta
 
@@ -26,7 +27,7 @@ MONTH_NAMES = [
     "Dec",
 ]
 
-# Box-drawing characters
+# Box-drawing characters (single-line, rounded corners)
 _BOX_TL = "\u256d"  # ╭
 _BOX_TR = "\u256e"  # ╮
 _BOX_BL = "\u2570"  # ╰
@@ -35,6 +36,16 @@ _BOX_H = "\u2500"  # ─
 _BOX_V = "\u2502"  # │
 _BOX_LT = "\u251c"  # ├
 _BOX_RT = "\u2524"  # ┤
+
+# Double-line box-drawing characters (used for today)
+_DBL_TL = "\u2554"  # ╔
+_DBL_TR = "\u2557"  # ╗
+_DBL_BL = "\u255a"  # ╚
+_DBL_BR = "\u255d"  # ╝
+_DBL_H = "\u2550"  # ═
+_DBL_V = "\u2551"  # ║
+_DBL_LT = "\u2560"  # ╠
+_DBL_RT = "\u2563"  # ╣
 
 # ANSI escape helpers ──────────────────────────────────────────
 
@@ -143,37 +154,45 @@ def _visible_len(text: str) -> int:
 # Box helpers ──────────────────────────────────────────────────
 
 
-def _box_top(width: int) -> str:
-    """Top border: ``╭──…──╮``."""
+def _box_top(width: int, *, heavy: bool = False) -> str:
+    """Top border: ``╭──…──╮`` or ``╔══…══╗`` when heavy."""
+    if heavy:
+        return f"{_DBL_TL}{_DBL_H * (width - 2)}{_DBL_TR}"
     return f"{_BOX_TL}{_BOX_H * (width - 2)}{_BOX_TR}"
 
 
-def _box_bottom(width: int, label: str = "") -> str:
+def _box_bottom(width: int, label: str = "", *, heavy: bool = False) -> str:
     """Bottom border, optionally with an embedded label.
 
-    Without a label: ``╰──────────────────────╯``
+    Without a label: ``╰──────────────────────╯`` or ``╚══…══╝``
     With a label:    ``╰──────── cached 5m ago ╯``
 
     Args:
         width: Total box width including corners.
         label: Optional text to embed in the border.
+        heavy: Use double-line characters.
 
     Returns:
         Bottom border string.
     """
+    bl = _DBL_BL if heavy else _BOX_BL
+    br = _DBL_BR if heavy else _BOX_BR
+    h = _DBL_H if heavy else _BOX_H
     if not label:
-        return f"{_BOX_BL}{_BOX_H * (width - 2)}{_BOX_BR}"
+        return f"{bl}{h * (width - 2)}{br}"
     # ╰─── label ─╯  — label sits near the right side
     label_text = f" {label} "
     label_len = len(label_text)
     left_dashes = width - 2 - label_len - 1  # -1 for trailing dash before ╯
     if left_dashes < 1:
         left_dashes = 1
-    return f"{_BOX_BL}{_BOX_H * left_dashes}{_dim(label_text)}{_BOX_H}{_BOX_BR}"
+    return f"{bl}{h * left_dashes}{_dim(label_text)}{h}{br}"
 
 
-def _box_divider(width: int) -> str:
-    """Divider row: ``├──…──┤``."""
+def _box_divider(width: int, *, heavy: bool = False) -> str:
+    """Divider row: ``├──…──┤`` or ``╠══…══╣`` when heavy."""
+    if heavy:
+        return f"{_DBL_LT}{_DBL_H * (width - 2)}{_DBL_RT}"
     return f"{_BOX_LT}{_BOX_H * (width - 2)}{_BOX_RT}"
 
 
@@ -209,7 +228,7 @@ def _visible_truncate(text: str, max_cols: int) -> str:
     return text[:i] + _RESET if i < len(text) else text
 
 
-def _box_row(text: str, width: int) -> str:
+def _box_row(text: str, width: int, *, heavy: bool = False) -> str:
     """Wrap *text* in box side borders with padding.
 
     Truncates with an ellipsis if the visible text exceeds the
@@ -218,19 +237,88 @@ def _box_row(text: str, width: int) -> str:
     Args:
         text: Content for the row.
         width: Total box width including borders.
+        heavy: Use double-line side borders.
 
     Returns:
         A row like ``│ text              │``.
     """
+    v = _DBL_V if heavy else _BOX_V
     inner = width - 4  # 2 borders + 2 padding spaces
     vis = _visible_len(text)
     if vis <= inner:
         pad = inner - vis
-        return f"{_BOX_V} {text}{' ' * pad} {_BOX_V}"
+        return f"{v} {text}{' ' * pad} {v}"
     truncated = _visible_truncate(text, inner - 1)
     trunc_vis = _visible_len(truncated)
     pad = inner - trunc_vis - 1  # -1 for the ellipsis
-    return f"{_BOX_V} {truncated}\u2026{' ' * max(pad, 0)} {_BOX_V}"
+    return f"{v} {truncated}\u2026{' ' * max(pad, 0)} {v}"
+
+
+# Sunrise / sunset extraction ──────────────────────────────────
+
+_SUN_RE = re.compile(
+    r"Sunrise:\s*([\d:]+\s*[ap]m),\s*Sunset:\s*([\d:]+\s*[ap]m)",
+    re.IGNORECASE,
+)
+
+# Icons for sunrise/sunset in the divider
+_SUNRISE_ICON = "\u25d0"  # ◐
+_SUNSET_ICON = "\u25d1"  # ◑
+
+
+def _extract_sun_times(
+    events: list[EventInfo],
+) -> tuple[str, str, EventInfo] | None:
+    """Find a sunrise/sunset event and extract the times.
+
+    Scans *events* for a title matching
+    ``"Sunrise: <time>, Sunset: <time>"``.
+
+    Args:
+        events: List of events to scan.
+
+    Returns:
+        ``(sunrise, sunset, matched_event)`` or ``None``.
+    """
+    for ev in events:
+        m = _SUN_RE.search(ev.title)
+        if m:
+            return m.group(1).strip(), m.group(2).strip(), ev
+    return None
+
+
+def _box_divider_sun(
+    width: int,
+    sunrise: str,
+    sunset: str,
+    *,
+    heavy: bool = False,
+) -> str:
+    """Divider row with sunrise/sunset times embedded.
+
+    Renders like: ``╠═ 🌅 6:42am ═════════ 6:03pm 🌇 ═╣``
+
+    Args:
+        width: Total box width including corners.
+        sunrise: Sunrise time string (e.g. ``"6:42am"``).
+        sunset: Sunset time string (e.g. ``"6:03pm"``).
+        heavy: Use double-line characters.
+
+    Returns:
+        Divider string with sun times.
+    """
+    lt = _DBL_LT if heavy else _BOX_LT
+    rt = _DBL_RT if heavy else _BOX_RT
+    h = _DBL_H if heavy else _BOX_H
+
+    left_label = f" {_SUNRISE_ICON} {sunrise} "
+    right_label = f" {sunset} {_SUNSET_ICON} "
+    # Layout: lt(1) + h(1) + left_label + h*fill + right_label + h(1) + rt(1)
+    fixed = 4  # lt + h-before-left + h-after-right + rt
+    fill = width - fixed - _visible_len(left_label) - _visible_len(right_label)
+    if fill < 2:
+        fill = 2
+    return f"{lt}{h}{left_label}{h * fill}{right_label}{h}{rt}"
 
 
 # Formatting helpers ───────────────────────────────────────────
@@ -409,7 +497,7 @@ def _format_event_plain(ev: EventInfo, *, allday: bool) -> str:
         line = f"| {t_start} - {t_end}  {ev.title}"
 
     if ev.calendar_name:
-        line = f"{line}  {ev.calendar_name}"
+        line = f"{line}  ({ev.calendar_name})"
     return line
 
 
@@ -436,8 +524,18 @@ def _format_day_plain(
     header = f"{weekday} {month} {d.day}, {d.year}"
     lines = [header]
 
+    # Extract sunrise/sunset for today only
+    is_today = d == date.today()
+    sun = _extract_sun_times(allday + timed) if is_today else None
+    if sun:
+        sunrise, sunset, sun_ev = sun
+        allday = [e for e in allday if e is not sun_ev]
+        timed = [e for e in timed if e is not sun_ev]
+        lines.append(f"  (sunrise {sunrise} / sunset {sunset})")
+
     if not allday and not timed:
-        lines.append("  (no events)")
+        if not sun:
+            lines.append("  (no events)")
     else:
         for ev in allday:
             lines.append(f"  {_format_event_plain(ev, allday=True)}")
@@ -462,6 +560,9 @@ def _format_day_boxed(
 ) -> str:
     """Boxed day format with ANSI color for TTY output.
 
+    The current day's box frame is rendered in bold so it stands
+    out when viewing a full week.
+
     Args:
         d: The date.
         allday: All-day events for this date.
@@ -473,23 +574,38 @@ def _format_day_boxed(
     """
     width = min(_term_width(), 72)
     header = _format_date_header(d)
+    is_today = d == date.today()
 
-    lines = [_box_top(width)]
-    lines.append(_box_row(header, width))
-    lines.append(_box_divider(width))
+    # Extract sunrise/sunset for today only
+    sun = _extract_sun_times(allday + timed) if is_today else None
+    if sun:
+        sunrise, sunset, sun_ev = sun
+        allday = [e for e in allday if e is not sun_ev]
+        timed = [e for e in timed if e is not sun_ev]
+
+    lines = [_box_top(width, heavy=is_today)]
+    lines.append(_box_row(header, width, heavy=is_today))
+    if sun:
+        lines.append(_box_divider_sun(width, sunrise, sunset, heavy=is_today))
+    else:
+        lines.append(_box_divider(width, heavy=is_today))
 
     if not allday and not timed:
-        lines.append(_box_row(_dim("(no events)"), width))
+        lines.append(_box_row(_dim("(no events)"), width, heavy=is_today))
     else:
         for ev in allday:
-            lines.append(_box_row(_format_event_line(ev, allday=True), width))
+            lines.append(
+                _box_row(_format_event_line(ev, allday=True), width, heavy=is_today)
+            )
         if allday and timed:
-            lines.append(_box_row("", width))
+            lines.append(_box_row("", width, heavy=is_today))
         for ev in timed:
-            lines.append(_box_row(_format_event_line(ev, allday=False), width))
+            lines.append(
+                _box_row(_format_event_line(ev, allday=False), width, heavy=is_today)
+            )
 
     age = _format_cache_age(cached_at)
-    lines.append(_box_bottom(width, label=age))
+    lines.append(_box_bottom(width, label=age, heavy=is_today))
     return "\n".join(lines)
 
 
