@@ -114,15 +114,26 @@ class TestDay:
         assert "Standup" in result.output
 
     @patch("ucal.cli.day.cache")
-    def test_cache_miss_other_week(self, mock_cache: MagicMock) -> None:
-        """Prints guidance when no cache exists for a non-current week."""
+    @patch("ucal.logic.google_client.list_all_events_cached")
+    @patch("ucal.cli.day._require_creds")
+    def test_cache_miss_other_week(
+        self,
+        mock_creds: MagicMock,
+        mock_fetch: MagicMock,
+        mock_cache: MagicMock,
+    ) -> None:
+        """Auto-fetches from Google on cache miss for any week."""
         mock_cache.cache_key.return_value = "key"
         mock_cache.get.return_value = None
+        mock_creds.return_value = MagicMock()
+        mock_fetch.return_value = (
+            _sample_raw_events(),
+            datetime.now(UTC).isoformat(),
+        )
         runner = CliRunner()
-        # Target a date far from the current week
         result = runner.invoke(commands, ["day", "2025-1-1"])
         assert result.exit_code == 0
-        assert "No cached data" in result.output
+        mock_fetch.assert_called_once()
 
     @patch("ucal.cli.day.cache")
     @patch("ucal.logic.google_client.list_all_events_cached")
@@ -199,14 +210,26 @@ class TestWeek:
         assert "Sun" in result.output
 
     @patch("ucal.cli.week.cache")
-    def test_cache_miss_other_week(self, mock_cache: MagicMock) -> None:
-        """Prints guidance when no cache exists for a non-current week."""
+    @patch("ucal.logic.google_client.list_all_events_cached")
+    @patch("ucal.cli.week._require_creds")
+    def test_cache_miss_other_week(
+        self,
+        mock_creds: MagicMock,
+        mock_fetch: MagicMock,
+        mock_cache: MagicMock,
+    ) -> None:
+        """Auto-fetches from Google on cache miss for any week."""
         mock_cache.cache_key.return_value = "key"
         mock_cache.get.return_value = None
+        mock_creds.return_value = MagicMock()
+        mock_fetch.return_value = (
+            _sample_raw_events(),
+            datetime.now(UTC).isoformat(),
+        )
         runner = CliRunner()
         result = runner.invoke(commands, ["week", "2025-1-1"])
         assert result.exit_code == 0
-        assert "No cached data" in result.output
+        mock_fetch.assert_called_once()
 
     @patch("ucal.cli.week.cache")
     @patch("ucal.logic.google_client.list_all_events_cached")

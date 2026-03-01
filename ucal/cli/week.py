@@ -43,9 +43,14 @@ def _require_creds():
 
 @click.command()
 @click.argument("date", default=None, required=False)
-@click.option("--refresh", is_flag=True, help="Bypass cache and fetch from Google.")
+@click.option(
+    "-r", "--refresh", is_flag=True, help="Bypass cache and fetch from Google."
+)
+@click.option(
+    "-c", "--clear", is_flag=True, help="Clear all cached data before fetching."
+)
 @click.option("--plain", is_flag=True, help="Plain text output (no box, no color).")
-def week(date: str | None, refresh: bool, plain: bool) -> None:
+def week(date: str | None, refresh: bool, clear: bool, plain: bool) -> None:
     """Show a week's events (default: this week).
 
     \b
@@ -71,21 +76,17 @@ def week(date: str | None, refresh: bool, plain: bool) -> None:
     week_start = _monday_of(target_dt)
     week_end = week_start + timedelta(days=7)
 
+    if clear:
+        cache.clear()
+
     key = cache.cache_key(week_start, week_end)
 
-    hit = None if refresh else cache.get(key)
+    hit = None if (refresh or clear) else cache.get(key)
 
     if hit is not None:
         raw = hit.events
         cached_at = hit.cached_at
     else:
-        # Auto-refresh when the target is in the current week;
-        # for other weeks, require an explicit --refresh.
-        current_week_start = _monday_of(now)
-        if not refresh and week_start != current_week_start:
-            click.echo("No cached data. Run with --refresh or use the web UI.")
-            return
-
         from ucal.logic.google_client import list_all_events_cached
 
         creds = _require_creds()
