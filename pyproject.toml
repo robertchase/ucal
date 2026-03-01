@@ -12,6 +12,9 @@ dependencies = [
     "google-auth-httplib2>=0.2",
 ]
 
+[project.scripts]
+ucal = "ucal.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
@@ -20,6 +23,9 @@ dev = [
     "black>=24.10",
     "pre-commit>=4.0",
 ]
+
+[tool.setuptools.packages.find]
+include = ["ucal*"]
 
 [tool.ruff]
 target-version = "py312"
