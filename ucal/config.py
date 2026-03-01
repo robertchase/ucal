@@ -12,7 +12,10 @@ host: str = os.getenv("UCAL_HOST", "127.0.0.1")
 port: int = int(os.getenv("UCAL_PORT", "8000"))
 
 # Google OAuth
-credentials_path: str = os.getenv("UCAL_CREDENTIALS_PATH", "credentials.json")
+credentials_path: str = os.getenv(
+    "UCAL_CREDENTIALS_PATH",
+    os.path.join(os.path.expanduser("~"), ".config", "ucal", "credentials.json"),
+)
 token_path: str = os.getenv(
     "UCAL_TOKEN_PATH",
     os.path.join(os.path.expanduser("~"), ".config", "ucal", "token.json"),
