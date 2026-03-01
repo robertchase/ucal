@@ -151,14 +151,17 @@ main {
 
 /* All-day bar */
 .allday-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--time-col-width) repeat(7, minmax(0, 1fr));
   border-bottom: 1px solid var(--border-color);
   min-height: var(--allday-min-height);
-  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg-color);
 }
 
 .allday-label {
-  width: var(--time-col-width);
   font-size: 11px;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -169,10 +172,11 @@ main {
 }
 
 .allday-grid {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 1px;
+  display: contents;
+}
+
+.allday-col {
+  border-left: 1px solid var(--border-color);
   padding: 4px 0;
 }
 
@@ -196,7 +200,7 @@ main {
 /* Week grid */
 .week-grid {
   display: grid;
-  grid-template-columns: var(--time-col-width) repeat(7, 1fr);
+  grid-template-columns: var(--time-col-width) repeat(7, minmax(0, 1fr));
   position: relative;
 }
 

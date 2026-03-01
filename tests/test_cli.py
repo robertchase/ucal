@@ -11,13 +11,17 @@ from ucal.logic.cache import CacheEntry
 
 
 def _sample_raw_events() -> list[dict]:
-    """Return minimal raw event dicts for testing."""
+    """Return minimal raw event dicts for testing.
+
+    Uses today's date so the day command always finds events.
+    """
+    today = date.today().isoformat()
     return [
         {
             "id": "e1",
             "summary": "Standup",
-            "start": {"dateTime": "2026-02-28T09:00:00-05:00"},
-            "end": {"dateTime": "2026-02-28T10:00:00-05:00"},
+            "start": {"dateTime": f"{today}T09:00:00-05:00"},
+            "end": {"dateTime": f"{today}T10:00:00-05:00"},
             "calendar_id": "cal1",
             "calendar_name": "Work",
             "calendar_color": "#4285f4",
