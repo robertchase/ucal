@@ -1,4 +1,4 @@
-"""Serve subcommand: starts the FastAPI dev server."""
+"""Server subcommand: starts the FastAPI web server."""
 
 import click
 
@@ -7,7 +7,7 @@ import click
 @click.option("--host", default=None, help="Override bind host.")
 @click.option("--port", default=None, type=int, help="Override bind port.")
 @click.option("--reload", is_flag=True, help="Enable auto-reload for development.")
-def serve(host: str | None, port: int | None, reload: bool) -> None:
+def server(host: str | None, port: int | None, reload: bool) -> None:
     """Start the ucal web server."""
     import uvicorn
 
