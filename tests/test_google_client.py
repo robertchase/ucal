@@ -239,3 +239,67 @@ class TestListAllEventsCached:
         mock_cache.get.assert_not_called()
         mock_list_all.assert_called_once()
         mock_cache.put.assert_called_once_with("key", [{"id": "fresh"}])
+
+    def test_falls_back_to_cache_on_fetch_error(
+        self, mock_cache: MagicMock, mock_list_all: MagicMock
+    ) -> None:
+        """Returns stale cache when fetch fails and cached data exists."""
+        mock_cache.cache_key.return_value = "key"
+        mock_cache.get.return_value = None  # skipped on refresh path
+        mock_list_all.side_effect = ConnectionError("no internet")
+
+        stale_entry = MagicMock()
+        stale_entry.events = [{"id": "stale"}]
+        stale_entry.cached_at = "2026-02-27T08:00:00+00:00"
+        mock_cache.get.return_value = stale_entry
+
+        events, cached_at = google_client.list_all_events_cached(
+            MagicMock(),
+            datetime(2026, 2, 23, tzinfo=UTC),
+            datetime(2026, 3, 2, tzinfo=UTC),
+            refresh=True,
+        )
+
+        assert events == [{"id": "stale"}]
+        assert cached_at == "2026-02-27T08:00:00+00:00"
+        mock_cache.put.assert_not_called()
+
+    def test_raises_on_fetch_error_with_no_cache(
+        self, mock_cache: MagicMock, mock_list_all: MagicMock
+    ) -> None:
+        """Re-raises fetch error when no cached data exists."""
+        mock_cache.cache_key.return_value = "key"
+        mock_cache.get.return_value = None
+        mock_list_all.side_effect = ConnectionError("no internet")
+
+        try:
+            google_client.list_all_events_cached(
+                MagicMock(),
+                datetime(2026, 2, 23, tzinfo=UTC),
+                datetime(2026, 3, 2, tzinfo=UTC),
+            )
+            assert False, "Expected ConnectionError"
+        except ConnectionError:
+            pass
+
+    def test_falls_back_on_miss_path(
+        self, mock_cache: MagicMock, mock_list_all: MagicMock
+    ) -> None:
+        """Falls back to cache on the non-refresh path too."""
+        mock_cache.cache_key.return_value = "key"
+        # First get() returns None (cache miss), triggering fetch.
+        # Fetch fails, second get() returns stale data.
+        stale_entry = MagicMock()
+        stale_entry.events = [{"id": "stale"}]
+        stale_entry.cached_at = "2026-02-27T08:00:00+00:00"
+        mock_cache.get.side_effect = [None, stale_entry]
+        mock_list_all.side_effect = ConnectionError("no internet")
+
+        events, cached_at = google_client.list_all_events_cached(
+            MagicMock(),
+            datetime(2026, 2, 23, tzinfo=UTC),
+            datetime(2026, 3, 2, tzinfo=UTC),
+        )
+
+        assert events == [{"id": "stale"}]
+        assert cached_at == "2026-02-27T08:00:00+00:00"

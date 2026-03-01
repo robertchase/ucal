@@ -169,6 +169,9 @@ def list_all_events_cached(
     bypass the cache and re-fetch from Google, updating the cache
     with fresh data.
 
+    If the fetch fails (network error, API error, etc.) and cached
+    data exists, the stale cached data is returned instead of raising.
+
     Args:
         creds: Authenticated Google credentials.
         time_min: Start of the time range (inclusive).
@@ -187,6 +190,13 @@ def list_all_events_cached(
         if hit is not None:
             return hit.events, hit.cached_at
 
-    events = list_all_events(creds, time_min, time_max)
+    try:
+        events = list_all_events(creds, time_min, time_max)
+    except Exception:
+        hit = cache.get(key)
+        if hit is not None:
+            return hit.events, hit.cached_at
+        raise
+
     cached_at = cache.put(key, events)
     return events, cached_at
