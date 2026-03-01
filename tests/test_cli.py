@@ -61,6 +61,26 @@ class TestParseDateArg:
         result = parse_date_arg("_1")
         assert result == date.today() - timedelta(days=1)
 
+    def test_positive_offset_weeks(self) -> None:
+        """Plus prefix with unit='weeks' offsets by weeks."""
+        result = parse_date_arg("+3", unit="weeks")
+        assert result == date.today() + timedelta(weeks=3)
+
+    def test_negative_offset_weeks(self) -> None:
+        """Underscore prefix with unit='weeks' offsets by weeks."""
+        result = parse_date_arg("_2", unit="weeks")
+        assert result == date.today() - timedelta(weeks=2)
+
+    def test_weeks_unit_no_effect_on_absolute(self) -> None:
+        """unit='weeks' does not affect absolute date formats."""
+        result = parse_date_arg("3-15", unit="weeks")
+        assert result == date(date.today().year, 3, 15)
+
+    def test_weeks_unit_no_effect_on_named(self) -> None:
+        """unit='weeks' does not affect named shortcuts."""
+        result = parse_date_arg("tomorrow", unit="weeks")
+        assert result == date.today() + timedelta(days=1)
+
     def test_yesterday(self) -> None:
         """Named shortcut 'yesterday'."""
         assert parse_date_arg("yesterday") == date.today() - timedelta(days=1)

@@ -58,10 +58,10 @@ def week(date: str | None, refresh: bool, clear: bool, plain: bool) -> None:
       15           15th of this month
       3-15         March 15 this year
       2026-3-15    March 15, 2026
-      +3           3 days from now
-      _1           yesterday (1 day ago)
+      +3           3 weeks from now
+      _1           last week (1 week ago)
     """
-    target = parse_date_arg(date)
+    target = parse_date_arg(date, unit="weeks")
 
     now = datetime.now().astimezone()
     target_dt = now.replace(

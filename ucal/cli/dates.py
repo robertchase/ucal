@@ -6,10 +6,13 @@ reference dates without typing full ISO strings:
 - ``15``        → the 15th of this month
 - ``3-15``      → March 15 of this year
 - ``2026-3-15`` → March 15, 2026
-- ``+3``        → 3 days from now
-- ``_1``        → yesterday (``_`` prefix = days ago)
+- ``+3``        → 3 units from now (days or weeks)
+- ``_1``        → 1 unit ago (days or weeks)
 - ``yesterday`` → yesterday
 - ``tomorrow``  → tomorrow
+
+The ``unit`` parameter controls what ``+N`` / ``_N`` mean:
+``"days"`` (default) or ``"weeks"``.
 """
 
 from datetime import date, timedelta
@@ -22,11 +25,13 @@ _NAMED = {
 }
 
 
-def parse_date_arg(value: str | None) -> date:
+def parse_date_arg(value: str | None, unit: str = "days") -> date:
     """Parse a flexible date string into a :class:`date`.
 
     Args:
         value: The raw argument string, or ``None`` for today.
+        unit: What ``+N`` / ``_N`` offsets count —
+              ``"days"`` (default) or ``"weeks"``.
 
     Returns:
         The resolved date.
@@ -39,16 +44,20 @@ def parse_date_arg(value: str | None) -> date:
 
     value = value.strip()
 
-    # Named shortcuts
+    # Named shortcuts (always in days)
     if value.lower() in _NAMED:
         return date.today() + timedelta(days=_NAMED[value.lower()])
 
     # Relative offset: +N forward, _N backward
     if value.startswith("+") and value[1:].isdigit():
-        return date.today() + timedelta(days=int(value[1:]))
+        n = int(value[1:])
+        delta = timedelta(weeks=n) if unit == "weeks" else timedelta(days=n)
+        return date.today() + delta
 
     if value.startswith("_") and value[1:].isdigit():
-        return date.today() - timedelta(days=int(value[1:]))
+        n = int(value[1:])
+        delta = timedelta(weeks=n) if unit == "weeks" else timedelta(days=n)
+        return date.today() - delta
 
     parts = value.split("-")
 

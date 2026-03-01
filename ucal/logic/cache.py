@@ -29,16 +29,18 @@ class CacheEntry:
 def cache_key(time_min: datetime, time_max: datetime) -> str:
     """Build a cache key from a time range.
 
-    Uses ISO-format date strings joined by ``|``.
+    Uses date-only strings (no time or timezone) joined by ``|``
+    so that the CLI and web server produce identical keys regardless
+    of how the timezone offset is represented (avoids DST mismatch).
 
     Args:
         time_min: Start of the time range.
         time_max: End of the time range.
 
     Returns:
-        A string key like ``"2026-02-23T00:00:00-05:00|2026-03-02T00:00:00-05:00"``.
+        A string key like ``"2026-02-23|2026-03-02"``.
     """
-    return f"{time_min.isoformat()}|{time_max.isoformat()}"
+    return f"{time_min.strftime('%Y-%m-%d')}|{time_max.strftime('%Y-%m-%d')}"
 
 
 def _read_store() -> dict[str, dict]:
