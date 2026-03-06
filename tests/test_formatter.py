@@ -12,6 +12,8 @@ from ucal.logic.formatter import (
     _extract_doy,
     _extract_sun_times,
     _format_age_line,
+    _format_birthday_plain,
+    _is_birthday,
     format_day,
     format_today,
     format_week,
@@ -600,6 +602,161 @@ class TestPrimeCalendarHiding:
         assert "is prime" not in result
 
 
+def _birthday_event(
+    title: str = "John Smith",
+    start: str | None = None,
+    end: str | None = None,
+) -> EventInfo:
+    """Create a birthday all-day EventInfo for testing.
+
+    Defaults to today's date because birthday rendering is not
+    restricted to today (unlike sun/doy/age).
+    """
+    if start is None:
+        start = date.today().isoformat()
+    if end is None:
+        end = (date.today() + timedelta(days=1)).isoformat()
+    return EventInfo(
+        id="bday1",
+        title=title,
+        start=start,
+        end=end,
+        all_day=True,
+        calendar_id="bday_cal",
+        calendar_name="Birthdays",
+        calendar_color="#92e1c0",
+    )
+
+
+class TestIsBirthday:
+    """Tests for _is_birthday."""
+
+    def test_birthday_event(self) -> None:
+        """Detects birthday calendar event."""
+        ev = _birthday_event()
+        assert _is_birthday(ev) is True
+
+    def test_non_birthday_allday(self) -> None:
+        """Regular all-day event is not a birthday."""
+        ev = _allday_event()
+        assert _is_birthday(ev) is False
+
+    def test_timed_event_not_birthday(self) -> None:
+        """Timed events are never birthdays."""
+        ev = _timed_event()
+        assert _is_birthday(ev) is False
+
+    def test_case_insensitive(self) -> None:
+        """Calendar name matching is case-insensitive."""
+        ev = EventInfo(
+            id="b1",
+            title="Jane",
+            start="2026-03-06",
+            end="2026-03-07",
+            all_day=True,
+            calendar_id="cal",
+            calendar_name="BIRTHDAYS",
+            calendar_color="#000",
+        )
+        assert _is_birthday(ev) is True
+
+
+class TestFormatBirthdayPlain:
+    """Tests for _format_birthday_plain."""
+
+    def test_cake_emoji_prefix(self) -> None:
+        """Plain birthday shows cake emoji prefix."""
+        ev = _birthday_event("Alice")
+        result = _format_birthday_plain(ev)
+        assert result == "\U0001f382 Alice"
+
+    def test_no_allday_label(self) -> None:
+        """Plain birthday omits 'All day' label."""
+        ev = _birthday_event()
+        result = _format_birthday_plain(ev)
+        assert "All day" not in result
+
+    def test_no_calendar_name(self) -> None:
+        """Plain birthday omits calendar name."""
+        ev = _birthday_event()
+        result = _format_birthday_plain(ev)
+        assert "Birthdays" not in result
+
+
+class TestBirthdayFormatting:
+    """Tests for birthday display in day formatting."""
+
+    def test_birthday_in_plain_output(self) -> None:
+        """Plain output shows birthday with cake emoji."""
+        ev_dated = _birthday_event("Alice", start="2026-02-28", end="2026-03-01")
+        result = format_day([ev_dated], date(2026, 2, 28), plain=True)
+        assert "\U0001f382 Alice" in result
+        assert "All day" not in result
+        assert "Birthdays" not in result
+
+    def test_birthday_before_allday(self) -> None:
+        """Birthday appears before regular all-day events."""
+        bday = _birthday_event("Alice", start="2026-02-28", end="2026-03-01")
+        allday = _allday_event()  # defaults to 2026-02-28
+        result = format_day([allday, bday], date(2026, 2, 28), plain=True)
+        bday_pos = result.index("\U0001f382 Alice")
+        allday_pos = result.index("All day")
+        assert bday_pos < allday_pos
+
+    def test_birthday_before_timed(self) -> None:
+        """Birthday appears before timed events."""
+        bday = _birthday_event("Alice", start="2026-02-28", end="2026-03-01")
+        timed = _timed_event()
+        result = format_day([timed, bday], date(2026, 2, 28), plain=True)
+        bday_pos = result.index("\U0001f382 Alice")
+        timed_pos = result.index("9:00 AM")
+        assert bday_pos < timed_pos
+
+    def test_birthday_on_non_today(self) -> None:
+        """Birthday rendering works on non-today dates too."""
+        bday = _birthday_event("Bob", start="2026-02-28", end="2026-03-01")
+        result = format_day([bday], date(2026, 2, 28), plain=True)
+        assert "\U0001f382 Bob" in result
+        assert "All day" not in result
+
+    def test_birthday_before_age(self) -> None:
+        """Birthday floats above the age line."""
+        age = _age_event(12345, "3 5 823")
+        today = date.today()
+        bday_today = _birthday_event(
+            "Alice",
+            start=today.isoformat(),
+            end=(today + timedelta(days=1)).isoformat(),
+        )
+        result = format_day([age, bday_today], today, plain=True)
+        bday_pos = result.index("\U0001f382 Alice")
+        age_pos = result.index("12345")
+        assert bday_pos < age_pos
+
+    def test_no_events_not_shown_with_birthday(self) -> None:
+        """No '(no events)' placeholder when birthday exists."""
+        bday = _birthday_event("Alice", start="2026-02-28", end="2026-03-01")
+        result = format_day([bday], date(2026, 2, 28), plain=True)
+        assert "(no events)" not in result
+
+    def test_multiple_birthdays(self) -> None:
+        """Multiple birthdays all appear."""
+        b1 = _birthday_event("Alice", start="2026-02-28", end="2026-03-01")
+        b2 = EventInfo(
+            id="bday2",
+            title="Bob",
+            start="2026-02-28",
+            end="2026-03-01",
+            all_day=True,
+            calendar_id="bday_cal",
+            calendar_name="Birthdays",
+            calendar_color="#92e1c0",
+        )
+        result = format_day([b1, b2], date(2026, 2, 28), plain=True)
+        assert "\U0001f382 Alice" in result
+        assert "\U0001f382 Bob" in result
+
+
 class TestAllSpecialEventsTogether:
     """Tests for combined special event handling."""
 
@@ -639,6 +796,25 @@ class TestAllSpecialEventsTogether:
         assert "12345 = 3 × 5 × 823" in result
         assert "Standup" in result
         assert "Holiday" in result
+
+    def test_birthday_with_all_specials(self) -> None:
+        """Birthday floats above age when all specials present."""
+        sun = _sun_event()
+        doy = _doy_event(60)
+        age = _age_event(12345, "3 5 823")
+        today = date.today()
+        bday = _birthday_event(
+            "Alice",
+            start=today.isoformat(),
+            end=(today + timedelta(days=1)).isoformat(),
+        )
+        result = format_day([sun, doy, age, bday], today, plain=True)
+        assert "\U0001f382 Alice" in result
+        bday_pos = result.index("\U0001f382 Alice")
+        age_pos = result.index("12345")
+        assert bday_pos < age_pos
+        assert "(day 60)" in result
+        assert "sunrise 6:42am" in result
 
     def test_only_specials_no_empty_placeholder(self) -> None:
         """No '(no events)' when only special events exist."""

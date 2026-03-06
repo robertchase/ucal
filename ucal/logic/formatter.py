@@ -395,6 +395,66 @@ def _format_age_line(days: int, factors: list[int]) -> str:
     return str(days)
 
 
+# Birthday detection ───────────────────────────────────────
+
+_BIRTHDAY_ICON = "\U0001f382"  # 🎂
+_BIRTHDAY_BG = "\033[48;2;200;200;200m"  # light grey background
+_BIRTHDAY_FG = "\033[38;2;40;40;40m"  # dark text
+
+
+def _is_birthday(ev: EventInfo) -> bool:
+    """Return ``True`` if *ev* belongs to a Birthdays calendar.
+
+    Args:
+        ev: An event to check.
+
+    Returns:
+        True for birthday events.
+    """
+    return (
+        ev.all_day
+        and ev.calendar_name is not None
+        and ev.calendar_name.lower() == "birthdays"
+    )
+
+
+def _format_birthday_boxed(ev: EventInfo, width: int, *, heavy: bool = False) -> str:
+    """Format a birthday event as a highlighted band inside a box.
+
+    Renders as a grey background band with dark text and a cake emoji,
+    filling the inner width of the box.
+
+    Args:
+        ev: The birthday event.
+        width: Total box width including borders.
+        heavy: Use double-line side borders.
+
+    Returns:
+        A box row with birthday band.
+    """
+    v = _DBL_V if heavy else _BOX_V
+    inner = width - 4  # 2 borders + 2 padding spaces
+    text = f" {_BIRTHDAY_ICON} {ev.title} "
+    vis = _visible_len(text)
+    pad = inner - vis
+    if pad < 0:
+        text = _visible_truncate(text, inner - 1)
+        pad = 0
+    return f"{v} {_BIRTHDAY_BG}{_BIRTHDAY_FG}{text}{' ' * pad}{_RESET} {v}"
+
+
+def _format_birthday_plain(ev: EventInfo) -> str:
+    """Format a birthday event as plain text.
+
+    Args:
+        ev: The birthday event.
+
+    Returns:
+        Plain text like ``🎂 John Smith's Birthday``.
+    """
+    return f"{_BIRTHDAY_ICON} {ev.title}"
+
+
 # Formatting helpers ───────────────────────────────────────────
 
 
@@ -632,18 +692,28 @@ def _format_day_plain(
 
     if sun:
         lines.append(f"  (sunrise {sunrise} / sunset {sunset})")
-    if age_info:
-        lines.append(f"  {_format_age_line(age_days, age_factors)}")
+
+    # Separate birthdays from other all-day events
+    birthdays = [e for e in allday if _is_birthday(e)]
+    allday = [e for e in allday if not _is_birthday(e)]
 
     has_special = bool(sun or doy or age_info)
 
-    if not allday and not timed:
+    # Birthdays first, then age, then other events
+    if not birthdays and not allday and not timed:
         if not has_special:
             lines.append("  (no events)")
     else:
+        for ev in birthdays:
+            lines.append(f"  {_format_birthday_plain(ev)}")
+
+    if age_info:
+        lines.append(f"  {_format_age_line(age_days, age_factors)}")
+
+    if birthdays or allday or timed:
         for ev in allday:
             lines.append(f"  {_format_event_plain(ev, allday=True)}")
-        if allday and timed:
+        if (birthdays or allday) and timed:
             lines.append("")
         for ev in timed:
             lines.append(f"  {_format_event_plain(ev, allday=False)}")
@@ -718,21 +788,30 @@ def _format_day_boxed(
     else:
         lines.append(_box_divider(width, heavy=is_today))
 
+    # Separate birthdays from other all-day events
+    birthdays = [e for e in allday if _is_birthday(e)]
+    allday = [e for e in allday if not _is_birthday(e)]
+
     has_special = bool(sun or doy or age_info)
+
+    # Birthdays first, then age, then other events
+    if not birthdays and not allday and not timed:
+        if not has_special:
+            lines.append(_box_row(_dim("(no events)"), width, heavy=is_today))
+    else:
+        for ev in birthdays:
+            lines.append(_format_birthday_boxed(ev, width, heavy=is_today))
 
     if age_info:
         age_text = _dim(_format_age_line(age_days, age_factors))
         lines.append(_box_row(age_text, width, heavy=is_today))
 
-    if not allday and not timed:
-        if not has_special:
-            lines.append(_box_row(_dim("(no events)"), width, heavy=is_today))
-    else:
+    if birthdays or allday or timed:
         for ev in allday:
             lines.append(
                 _box_row(_format_event_line(ev, allday=True), width, heavy=is_today)
             )
-        if allday and timed:
+        if (birthdays or allday) and timed:
             lines.append(_box_row("", width, heavy=is_today))
         for ev in timed:
             lines.append(
