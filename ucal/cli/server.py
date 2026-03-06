@@ -1,4 +1,4 @@
-"""Server subcommand: starts the FastAPI web server."""
+"""Server subcommand: starts the meander web server."""
 
 import click
 
@@ -6,18 +6,18 @@ import click
 @click.command()
 @click.option("--host", default=None, help="Override bind host.")
 @click.option("-p", "--port", default=None, type=int, help="Override bind port.")
-@click.option("--reload", is_flag=True, help="Enable auto-reload for development.")
 @click.option(
     "-o", "--open", "open_browser", is_flag=True, help="Open in default browser."
 )
 @click.option("-r", "--refresh", is_flag=True, help="Refresh cache before starting.")
 def server(
-    host: str | None, port: int | None, reload: bool, open_browser: bool, refresh: bool
+    host: str | None, port: int | None, open_browser: bool, refresh: bool
 ) -> None:
     """Start the ucal web server."""
-    import uvicorn
+    import asyncio
 
     from ucal import config as CONFIG
+    from ucal.api import create_server
 
     if refresh:
         from datetime import datetime, timedelta
@@ -50,10 +50,6 @@ def server(
         url = f"http://{final_host}:{final_port}"
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
 
-    uvicorn.run(
-        "ucal.api:create_app",
-        factory=True,
-        host=final_host,
-        port=final_port,
-        reload=reload,
-    )
+    srv = create_server(final_host, final_port)
+    click.echo(f"Serving on http://{final_host}:{final_port}")
+    asyncio.run(srv.start())

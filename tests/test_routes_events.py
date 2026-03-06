@@ -1,14 +1,18 @@
 """Tests for ucal.api.routes_events."""
 
+import json
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
+import pytest
+from meander import HTTPException, Response
+
+from ucal.api.routes_events import clear_cache, list_calendars, list_events
 
 
 class TestListCalendars:
-    """Tests for GET /api/calendars."""
+    """Tests for list_calendars handler."""
 
-    def test_returns_calendars(self, client: TestClient, mock_creds: MagicMock) -> None:
+    def test_returns_calendars(self, mock_creds: MagicMock) -> None:
         """Returns transformed calendar list."""
         raw_cals = [
             {"id": "primary", "summary": "My Cal", "backgroundColor": "#1b887a"},
@@ -23,28 +27,27 @@ class TestListCalendars:
                 return_value=raw_cals,
             ),
         ):
-            resp = client.get("/api/calendars")
-            assert resp.status_code == 200
-            data = resp.json()
-            assert len(data) == 1
-            assert data[0]["name"] == "My Cal"
+            result = list_calendars()
+            assert len(result) == 1
+            assert result[0]["name"] == "My Cal"
 
-    def test_returns_401_when_unauthenticated(self, client: TestClient) -> None:
-        """Returns 401 when no valid credentials exist."""
-        with patch(
-            "ucal.api.routes_events.auth.get_credentials",
-            return_value=None,
+    def test_raises_401_when_unauthenticated(self) -> None:
+        """Raises HTTPException 401 when no valid credentials exist."""
+        with (
+            patch(
+                "ucal.api.routes_events.auth.get_credentials",
+                return_value=None,
+            ),
+            pytest.raises(HTTPException) as exc_info,
         ):
-            resp = client.get("/api/calendars")
-            assert resp.status_code == 401
+            list_calendars()
+        assert exc_info.value.code == 401
 
 
 class TestListEvents:
-    """Tests for GET /api/events."""
+    """Tests for list_events handler."""
 
-    def test_returns_events_with_cached_at_header(
-        self, client: TestClient, mock_creds: MagicMock
-    ) -> None:
+    def test_returns_events_with_cached_at_header(self, mock_creds: MagicMock) -> None:
         """Returns transformed events with X-Cached-At response header."""
         raw_events = [
             {
@@ -67,24 +70,20 @@ class TestListEvents:
                 return_value=(raw_events, "2026-02-28T15:00:00+00:00"),
             ),
         ):
-            resp = client.get(
-                "/api/events",
-                params={
-                    "start": "2026-02-23T00:00:00Z",
-                    "end": "2026-03-02T00:00:00Z",
-                },
+            result = list_events(
+                start="2026-02-23T00:00:00Z",
+                end="2026-03-02T00:00:00Z",
             )
-            assert resp.status_code == 200
-            data = resp.json()
-            assert len(data) == 1
-            assert data[0]["title"] == "Meeting"
-            assert data[0]["all_day"] is False
-            assert resp.headers["X-Cached-At"] == "2026-02-28T15:00:00+00:00"
+            assert isinstance(result, Response)
+            assert result.headers["X-Cached-At"] == "2026-02-28T15:00:00+00:00"
+            # content is bytes after meander serializes
+            body = json.loads(result.content.decode("utf-8"))
+            assert len(body) == 1
+            assert body[0]["title"] == "Meeting"
+            assert body[0]["all_day"] is False
 
-    def test_passes_refresh_flag(
-        self, client: TestClient, mock_creds: MagicMock
-    ) -> None:
-        """Passes the refresh query param through to the cached fetcher."""
+    def test_passes_refresh_flag(self, mock_creds: MagicMock) -> None:
+        """Passes the refresh param through to the cached fetcher."""
         with (
             patch(
                 "ucal.api.routes_events.auth.get_credentials",
@@ -95,62 +94,46 @@ class TestListEvents:
                 return_value=([], "2026-02-28T15:00:00+00:00"),
             ) as mock_cached,
         ):
-            client.get(
-                "/api/events",
-                params={
-                    "start": "2026-02-23T00:00:00Z",
-                    "end": "2026-03-02T00:00:00Z",
-                    "refresh": "true",
-                },
+            list_events(
+                start="2026-02-23T00:00:00Z",
+                end="2026-03-02T00:00:00Z",
+                refresh=True,
             )
             _, kwargs = mock_cached.call_args
             assert kwargs["refresh"] is True
 
-    def test_returns_422_without_params(
-        self, client: TestClient, mock_creds: MagicMock
-    ) -> None:
-        """Returns 422 when start/end params are missing."""
-        with patch(
-            "ucal.api.routes_events.auth.get_credentials",
-            return_value=mock_creds,
+    def test_raises_400_for_bad_datetime(self, mock_creds: MagicMock) -> None:
+        """Raises HTTPException for invalid datetime format."""
+        with (
+            patch(
+                "ucal.api.routes_events.auth.get_credentials",
+                return_value=mock_creds,
+            ),
+            pytest.raises(HTTPException) as exc_info,
         ):
-            resp = client.get("/api/events")
-            assert resp.status_code == 422
+            list_events(start="not-a-date", end="also-not-a-date")
+        assert exc_info.value.code == 400
 
-    def test_returns_400_for_bad_datetime(
-        self, client: TestClient, mock_creds: MagicMock
-    ) -> None:
-        """Returns 400 for invalid datetime format."""
-        with patch(
-            "ucal.api.routes_events.auth.get_credentials",
-            return_value=mock_creds,
+    def test_raises_401_when_unauthenticated(self) -> None:
+        """Raises HTTPException 401 when no valid credentials exist."""
+        with (
+            patch(
+                "ucal.api.routes_events.auth.get_credentials",
+                return_value=None,
+            ),
+            pytest.raises(HTTPException) as exc_info,
         ):
-            resp = client.get(
-                "/api/events",
-                params={"start": "not-a-date", "end": "also-not-a-date"},
+            list_events(
+                start="2026-02-23T00:00:00Z",
+                end="2026-03-02T00:00:00Z",
             )
-            assert resp.status_code == 400
-
-    def test_returns_401_when_unauthenticated(self, client: TestClient) -> None:
-        """Returns 401 when no valid credentials exist."""
-        with patch(
-            "ucal.api.routes_events.auth.get_credentials",
-            return_value=None,
-        ):
-            resp = client.get(
-                "/api/events",
-                params={
-                    "start": "2026-02-23T00:00:00Z",
-                    "end": "2026-03-02T00:00:00Z",
-                },
-            )
-            assert resp.status_code == 401
+        assert exc_info.value.code == 401
 
 
 class TestClearCache:
-    """Tests for POST /api/cache/clear."""
+    """Tests for clear_cache handler."""
 
-    def test_clears_cache(self, client: TestClient, mock_creds: MagicMock) -> None:
+    def test_clears_cache(self, mock_creds: MagicMock) -> None:
         """Calls cache.clear() and returns status."""
         with (
             patch(
@@ -159,16 +142,18 @@ class TestClearCache:
             ),
             patch("ucal.api.routes_events.cache.clear") as mock_clear,
         ):
-            resp = client.post("/api/cache/clear")
-            assert resp.status_code == 200
-            assert resp.json()["status"] == "cleared"
+            result = clear_cache()
+            assert result["status"] == "cleared"
             mock_clear.assert_called_once()
 
-    def test_returns_401_when_unauthenticated(self, client: TestClient) -> None:
-        """Returns 401 when no valid credentials exist."""
-        with patch(
-            "ucal.api.routes_events.auth.get_credentials",
-            return_value=None,
+    def test_raises_401_when_unauthenticated(self) -> None:
+        """Raises HTTPException 401 when no valid credentials exist."""
+        with (
+            patch(
+                "ucal.api.routes_events.auth.get_credentials",
+                return_value=None,
+            ),
+            pytest.raises(HTTPException) as exc_info,
         ):
-            resp = client.post("/api/cache/clear")
-            assert resp.status_code == 401
+            clear_cache()
+        assert exc_info.value.code == 401

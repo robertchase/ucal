@@ -1,40 +1,32 @@
 """Authentication routes: OAuth2 login and callback."""
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import RedirectResponse
+from meander import HTTPException, Response
 
 from ucal.logic import auth
 
-router = APIRouter(prefix="/auth", tags=["auth"])
 
-
-@router.get("/login")
-async def login() -> RedirectResponse:
+def login():
     """Redirect to Google OAuth2 consent screen."""
     url = auth.build_auth_url()
-    return RedirectResponse(url=url)
+    return Response(code=302, message="Found", headers={"Location": url})
 
 
-@router.get("/callback")
-async def callback(
-    code: str | None = None, error: str | None = None
-) -> RedirectResponse:
+def callback(code: str = None, error: str = None):
     """Handle Google OAuth2 callback.
 
     Exchanges the authorization code for tokens, stores them,
     and redirects to the main page.
     """
     if error:
-        raise HTTPException(status_code=400, detail=f"OAuth error: {error}")
+        raise HTTPException(400, "Bad Request", f"OAuth error: {error}")
     if not code:
-        raise HTTPException(status_code=400, detail="Missing authorization code")
+        raise HTTPException(400, "Bad Request", "Missing authorization code")
 
     auth.exchange_code(code)
-    return RedirectResponse(url="/")
+    return Response(code=302, message="Found", headers={"Location": "/"})
 
 
-@router.get("/status")
-async def auth_status() -> dict:
+def auth_status():
     """Check whether valid credentials exist.
 
     Returns:
