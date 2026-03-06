@@ -1,9 +1,10 @@
 """Transform Google Calendar API responses into frontend models."""
 
-from pydantic import BaseModel
+from dataclasses import asdict, dataclass
 
 
-class CalendarInfo(BaseModel):
+@dataclass
+class CalendarInfo:
     """A calendar summary for the frontend."""
 
     id: str
@@ -11,7 +12,8 @@ class CalendarInfo(BaseModel):
     color: str
 
 
-class EventInfo(BaseModel):
+@dataclass
+class EventInfo:
     """A calendar event for the frontend.
 
     For timed events, ``start`` and ``end`` are ISO 8601 datetime strings.
@@ -26,6 +28,18 @@ class EventInfo(BaseModel):
     calendar_id: str
     calendar_name: str
     calendar_color: str
+
+
+def to_dict(obj: CalendarInfo | EventInfo) -> dict:
+    """Convert a dataclass instance to a dict.
+
+    Args:
+        obj: A CalendarInfo or EventInfo instance.
+
+    Returns:
+        A plain dict representation.
+    """
+    return asdict(obj)
 
 
 def transform_calendars(raw_calendars: list[dict]) -> list[CalendarInfo]:

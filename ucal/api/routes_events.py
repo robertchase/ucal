@@ -5,6 +5,7 @@ from datetime import datetime
 from meander import HTTPException, Response
 
 from ucal.logic import auth, cache, google_client, transforms
+from ucal.logic.transforms import to_dict
 
 
 def _require_creds():
@@ -27,7 +28,7 @@ def list_calendars():
     creds = _require_creds()
     raw = google_client.list_calendars(creds)
     cals = transforms.transform_calendars(raw)
-    return [c.model_dump() for c in cals]
+    return [to_dict(c) for c in cals]
 
 
 def list_events(start: str, end: str, refresh: bool = False):
@@ -55,7 +56,7 @@ def list_events(start: str, end: str, refresh: bool = False):
         creds, time_min, time_max, refresh=refresh
     )
     events = transforms.transform_events(raw)
-    body = [e.model_dump() for e in events]
+    body = [to_dict(e) for e in events]
     return Response(
         content=body,
         headers={"X-Cached-At": cached_at},

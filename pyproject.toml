@@ -6,7 +6,6 @@ requires-python = ">=3.12"
 dependencies = [
     "click>=8.1",
     "meander @ git+https://github.com/robertchase/meander.git",
-    "pydantic>=2.0",
     "google-api-python-client>=2.160",
     "google-auth-oauthlib>=1.2",
     "google-auth-httplib2>=0.2",
