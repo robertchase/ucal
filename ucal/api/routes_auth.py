@@ -11,7 +11,7 @@ def login():
     return Response(code=302, message="Found", headers={"Location": url})
 
 
-def callback(code: str = None, error: str = None):
+def callback(code: str = None, error: str = None, **kwargs):
     """Handle Google OAuth2 callback.
 
     Exchanges the authorization code for tokens, stores them,
