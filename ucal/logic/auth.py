@@ -58,7 +58,6 @@ def build_auth_url(state: str | None = None) -> str:
     flow = _load_flow()
     auth_url, _ = flow.authorization_url(
         access_type="offline",
-        include_granted_scopes="true",
         prompt="consent",
         state=state or "",
     )
