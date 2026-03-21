@@ -372,7 +372,12 @@ def _extract_age(
         if m:
             days = int(m.group(1))
             factors_str = m.group(2).strip()
-            factors = [int(f) for f in factors_str.split()] if factors_str else []
+            if factors_str.lower() == "prime":
+                factors = [days]
+            elif factors_str:
+                factors = [int(f) for f in factors_str.split()]
+            else:
+                factors = []
             return days, factors, ev
     return None
 

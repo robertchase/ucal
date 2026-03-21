@@ -425,14 +425,23 @@ class TestExtractAge:
         assert factors == [3, 5, 823]
         assert matched is ev
 
-    def test_prime_number(self) -> None:
-        """Handles a prime age (single factor = the number)."""
+    def test_prime_number_numeric(self) -> None:
+        """Handles a prime age with numeric factor."""
         ev = _age_event(12347, "12347")
         result = _extract_age([ev])
         assert result is not None
         days, factors, _ = result
         assert days == 12347
         assert factors == [12347]
+
+    def test_prime_number_word(self) -> None:
+        """Handles a prime age with 'prime' keyword."""
+        ev = _age_event(20089, "prime")
+        result = _extract_age([ev])
+        assert result is not None
+        days, factors, _ = result
+        assert days == 20089
+        assert factors == [20089]
 
     def test_no_match_wrong_calendar(self) -> None:
         """Returns None when calendar name is not 'age'."""
