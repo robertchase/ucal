@@ -294,7 +294,12 @@ function extractAge(alldayEvents, targetDateStr) {
     if (coversDate(event, targetDateStr)) {
       const days = parseInt(m[1], 10);
       const factorsStr = m[2].trim();
-      const factors = factorsStr ? factorsStr.split(/\s+/).map(Number) : [];
+      let factors;
+      if (factorsStr.toLowerCase() === "prime") {
+        factors = [days];
+      } else {
+        factors = factorsStr ? factorsStr.split(/\s+/).map(Number) : [];
+      }
       return { days, factors, event };
     }
   }
