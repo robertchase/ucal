@@ -328,12 +328,12 @@ class TestCacheRefresh:
         assert "Not authenticated" in result.output
 
 
-class TestServer:
-    """Tests for the ``server`` subcommand."""
+class TestBrowse:
+    """Tests for the ``browse`` subcommand."""
 
     def test_help(self) -> None:
-        """Server command shows help text."""
+        """Browse command shows help text."""
         runner = CliRunner()
-        result = runner.invoke(commands, ["server", "--help"])
+        result = runner.invoke(commands, ["browse", "--help"])
         assert result.exit_code == 0
         assert "Start the ucal web server" in result.output

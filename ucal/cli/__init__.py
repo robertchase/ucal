@@ -7,7 +7,7 @@ import click
 
 from ucal.cli.cache_cmd import cache_group
 from ucal.cli.day import day
-from ucal.cli.server import server
+from ucal.cli.server import browse
 from ucal.cli.week import week
 
 
@@ -19,7 +19,7 @@ def commands(ctx: click.Context) -> None:
         ctx.invoke(day)
 
 
-commands.add_command(server)
+commands.add_command(browse)
 commands.add_command(day)
 commands.add_command(week)
 commands.add_command(cache_group)

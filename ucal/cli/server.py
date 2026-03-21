@@ -3,17 +3,15 @@
 import click
 
 
-@click.command()
+@click.command("browse")
 @click.option("--host", default=None, help="Override bind host.")
 @click.option("-p", "--port", default=None, type=int, help="Override bind port.")
 @click.option(
-    "-o", "--open", "open_browser", is_flag=True, help="Open in default browser."
+    "--no-open", "no_open", is_flag=True, help="Don't open the default browser."
 )
 @click.option("-r", "--refresh", is_flag=True, help="Refresh cache before starting.")
-def server(
-    host: str | None, port: int | None, open_browser: bool, refresh: bool
-) -> None:
-    """Start the ucal web server."""
+def browse(host: str | None, port: int | None, no_open: bool, refresh: bool) -> None:
+    """Start the ucal web server and open in browser."""
     import asyncio
 
     from ucal import config as CONFIG
@@ -43,7 +41,7 @@ def server(
     final_host = host or CONFIG.host
     final_port = port or CONFIG.port
 
-    if open_browser:
+    if not no_open:
         import threading
         import webbrowser
 
