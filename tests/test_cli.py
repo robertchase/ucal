@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 from click.testing import CliRunner
 
 from ucal.cli import commands
-from ucal.cli.dates import parse_date_arg
+from ucal.cli.dates import parse_date_arg, parse_date_range
 from ucal.logic.cache import CacheEntry
 
 
@@ -95,6 +95,64 @@ class TestParseDateArg:
 
         try:
             parse_date_arg("notadate")
+            assert False, "Expected BadParameter"
+        except click.BadParameter:
+            pass
+
+
+class TestParseDateRange:
+    """Tests for the date range parser used by the day command."""
+
+    def test_no_args_returns_today(self) -> None:
+        """Empty tuple defaults to (today, today)."""
+        today = date.today()
+        assert parse_date_range(()) == (today, today)
+
+    def test_single_date(self) -> None:
+        """A plain date returns a single-day range."""
+        result = parse_date_range(("15",))
+        expected = date.today().replace(day=15)
+        assert result == (expected, expected)
+
+    def test_tomorrow(self) -> None:
+        """Named shortcut produces single-day range."""
+        tomorrow = date.today() + timedelta(days=1)
+        assert parse_date_range(("tomorrow",)) == (tomorrow, tomorrow)
+
+    def test_plus_n(self) -> None:
+        """+N means next N days starting from today."""
+        today = date.today()
+        assert parse_date_range(("+3",)) == (today, today + timedelta(days=2))
+
+    def test_plus_1(self) -> None:
+        """+1 means just today."""
+        today = date.today()
+        assert parse_date_range(("+1",)) == (today, today)
+
+    def test_underscore_n(self) -> None:
+        """_N means past N days ending today."""
+        today = date.today()
+        assert parse_date_range(("_3",)) == (today - timedelta(days=2), today)
+
+    def test_underscore_plus_range(self) -> None:
+        """_M +N means from today-M through today+N."""
+        today = date.today()
+        assert parse_date_range(("_3", "+3")) == (
+            today - timedelta(days=3),
+            today + timedelta(days=3),
+        )
+
+    def test_date_plus_n(self) -> None:
+        """<date> +N means N days starting from that date."""
+        d = date.today().replace(day=15)
+        assert parse_date_range(("15", "+3")) == (d, d + timedelta(days=2))
+
+    def test_too_many_args(self) -> None:
+        """More than 2 args raises BadParameter."""
+        import click
+
+        try:
+            parse_date_range(("1", "2", "3"))
             assert False, "Expected BadParameter"
         except click.BadParameter:
             pass
@@ -208,6 +266,30 @@ class TestDay:
         )
         runner = CliRunner()
         result = runner.invoke(commands, ["day", "28"])
+        assert result.exit_code == 0
+
+    @patch("ucal.cli.day.cache")
+    def test_multi_day_range(self, mock_cache: MagicMock) -> None:
+        """``+3`` shows multiple days."""
+        mock_cache.cache_key.return_value = "key"
+        mock_cache.get.return_value = CacheEntry(
+            events=_sample_raw_events(),
+            cached_at=datetime.now(UTC).isoformat(),
+        )
+        runner = CliRunner()
+        result = runner.invoke(commands, ["day", "+3"])
+        assert result.exit_code == 0
+
+    @patch("ucal.cli.day.cache")
+    def test_two_arg_range(self, mock_cache: MagicMock) -> None:
+        """``_1 +1`` shows 3 days."""
+        mock_cache.cache_key.return_value = "key"
+        mock_cache.get.return_value = CacheEntry(
+            events=_sample_raw_events(),
+            cached_at=datetime.now(UTC).isoformat(),
+        )
+        runner = CliRunner()
+        result = runner.invoke(commands, ["day", "_1", "+1"])
         assert result.exit_code == 0
 
 
